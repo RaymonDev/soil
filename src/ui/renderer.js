@@ -24,6 +24,9 @@ let gutterDecorationIds = [];
 
 const SAVE_DEBOUNCE = 800; // ms
 
+// Editor and PDF libraries ship with the app — never load them from the network
+const LIBS = new URL('../../node_modules/', window.location.href).href;
+
 // ── Theme ────────────────────────────────────────────────────
 const $themeToggle = document.getElementById('theme-toggle');
 let _currentTheme = localStorage.getItem('soil-theme') || 'dark';
@@ -223,7 +226,7 @@ function initMonaco () {
   return new Promise((resolve) => {
     require.config({
       paths: {
-        vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.2/min/vs'
+        vs: LIBS + 'monaco-editor/min/vs'
       }
     });
 
@@ -409,11 +412,9 @@ function getLatexTokens () {
 // ── PDF.js setup ─────────────────────────────────────────────
 
 async function initPdfJs () {
-  // PDF.js loaded as ES module from CDN
   try {
-    pdfjsLib = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs');
-    pdfjsLib.GlobalWorkerOptions.workerSrc =
-      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
+    pdfjsLib = await import(LIBS + 'pdfjs-dist/build/pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS + 'pdfjs-dist/build/pdf.worker.min.mjs';
   } catch (e) {
     appendLog('PDF.js failed to load: ' + e.message, 'error');
   }
@@ -2229,11 +2230,12 @@ function wireSetup () {
 
 (async function main () {
   showScreen('welcome');
-  await Promise.all([initMonaco(), initPdfJs()]);
+  // Wire the UI first: setup events can arrive before the editor has loaded
+  wireSetup();
+  wireEvents();
   initGutter();
   initLogToggle();
-  wireEvents();
-  wireSetup();
+  await Promise.all([initMonaco(), initPdfJs()]);
   appendLog('Soil is ready');
 
   // Load recent projects on welcome screen

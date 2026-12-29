@@ -3,17 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:;
-                 script-src  'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net blob:;
-                 style-src   'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
-                 font-src    'self' data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://fonts.gstatic.com;
-                 connect-src 'self' https://www.overleaf.com https://git.overleaf.com http://127.0.0.1:11434;
+        content="default-src 'self';
+                 script-src  'self' blob:;
+                 style-src   'self' 'unsafe-inline';
+                 font-src    'self' data: blob:;
+                 connect-src 'self' data: blob:;
                  worker-src  'self' blob:;
                  img-src     'self' data: blob:;" />
   <title>Soil</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -416,9 +413,8 @@
     </div>
   </div>
 
-  <!-- CDN scripts -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.2/min/vs/loader.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs" type="module"></script>
+  <!-- Bundled with the app so Soil works without a network connection -->
+  <script src="../../node_modules/monaco-editor/min/vs/loader.js"></script>
   <script src="renderer.js" type="module"></script>
 </body>
 </html>
