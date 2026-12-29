@@ -7,12 +7,14 @@ const fs    = require('fs');
 const { SyncEngine }    = require('./sync-engine');
 const { LatexCompiler }  = require('./latex-compiler');
 const { ToolManager }    = require('./tool-manager');
+const { listProjectFiles, resolveInside, readTextFile, writeTextFile } = require('./project-files');
 
 // ── Globals ──────────────────────────────────────────────────
 let mainWindow   = null;
 let syncEngine   = null;
 let compiler     = null;
 let projectDir   = null;   // absolute path to the current project
+const openedDirs = new Set(); // every project opened this session (late saves may target the previous one)
 let overleaf     = null;   // initialised after app ready (needs Electron session)
 let toolManager  = null;   // manages bundled TinyTeX + MinGit
 let ollamaProc   = null;   // child process if we spawned Ollama ourselves
@@ -74,8 +76,56 @@ function trackLocalProject (projectId, dir) {
   writeLocalMap(map);
 }
 
+// ── Saving before close / reload ─────────────────────────────
+let allowClose = false;
+let closing    = false;
+let quitting   = false;
+
+/** Ask the renderer to write unsaved edits to disk. Resolves false if it could not. */
+function flushRenderer () {
+  if (!projectDir || !mainWindow || mainWindow.isDestroyed()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      clearTimeout(timer);
+      ipcMain.removeListener('flush-done', onDone);
+      resolve(ok);
+    };
+    const onDone = (_e, ok) => finish(!!ok);
+    const timer  = setTimeout(() => finish(false), 5000);
+    ipcMain.on('flush-done', onDone);
+    mainWindow.webContents.send('flush-request');
+  });
+}
+
+async function onWindowClose (event) {
+  if (allowClose || !projectDir) return;
+  event.preventDefault();
+  if (closing) return;
+  closing = true;
+  const saved = await flushRenderer();
+  closing = false;
+  if (!saved) {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      buttons: ['Keep editing', 'Close without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Soil could not save your latest changes.'
+    });
+    if (response === 0) { quitting = false; return; }
+  }
+  allowClose = true;
+  if (quitting) app.quit(); else mainWindow.close();
+}
+
+async function reloadWindow () {
+  if (await flushRenderer()) mainWindow.reload();
+  else log('Reload cancelled — your latest changes could not be saved', 'error');
+}
+
 // ── Window ───────────────────────────────────────────────────
 function createWindow () {
+  allowClose = false;
   mainWindow = new BrowserWindow({
     width : 1400,
     height: 900,
@@ -100,6 +150,7 @@ function createWindow () {
     mainWindow.webContents.openDevTools();
   }
 
+  mainWindow.on('close', onWindowClose);
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
@@ -153,7 +204,7 @@ function buildMenu () {
     {
       label: 'View',
       submenu: [
-        { role: 'reload' },
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => reloadWindow() },
         { role: 'toggleDevTools' },
         { type: 'separator' },
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
@@ -176,22 +227,6 @@ function buildMenu () {
 
 // ── Helpers ──────────────────────────────────────────────────
 
-/** Recursively list .tex files under `dir` */
-function listTexFiles (dir, base = dir) {
-  let results = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      // skip hidden dirs and common build output
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-      results = results.concat(listTexFiles(full, base));
-    } else if (/\.(tex|bib|sty|cls|png|jpg|jpeg|gif|svg|eps|pdf)$/i.test(entry.name)) {
-      results.push(path.relative(base, full).replace(/\\/g, '/'));
-    }
-  }
-  return results;
-}
-
 /** Send a log line to the renderer console */
 function log (msg, level = 'info') {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -212,6 +247,7 @@ async function handleOpenProject () {
 
 async function loadProject (dir) {
   projectDir = dir;
+  openedDirs.add(dir);
 
   // Tear down previous engines
   if (syncEngine) syncEngine.stop();
@@ -242,7 +278,7 @@ async function loadProject (dir) {
   compiler = new LatexCompiler(dir, log, toolManager);
 
   // Gather file tree
-  const files = listTexFiles(dir);
+  const files = listProjectFiles(dir);
   mainWindow.webContents.send('project:opened', { dir, files, gitEnabled: isGit });
   log(`Project opened: ${dir}`);
 
@@ -323,22 +359,19 @@ app.whenReady().then(async () => {
   // ── IPC: Read file ──
   ipcMain.handle('read-file', async (_e, relPath) => {
     if (!projectDir) return { ok: false, error: 'No project open' };
-    const full = path.join(projectDir, relPath);
     try {
-      const content = fs.readFileSync(full, 'utf-8');
-      return { ok: true, content };
+      return readTextFile(resolveInside(projectDir, relPath));
     } catch (err) {
       return { ok: false, error: err.message };
     }
   });
 
   // ── IPC: Write file ──
-  ipcMain.handle('write-file', async (_e, relPath, content) => {
-    if (!projectDir) return { ok: false, error: 'No project open' };
-    const full = path.join(projectDir, relPath);
+  // `dir` is the project the text came from, which may no longer be the open one.
+  ipcMain.handle('write-file', async (_e, relPath, content, { dir, encoding } = {}) => {
+    if (!openedDirs.has(dir)) return { ok: false, error: 'Project is not open' };
     try {
-      fs.writeFileSync(full, content, 'utf-8');
-      return { ok: true };
+      return { ok: true, encoding: writeTextFile(resolveInside(dir, relPath), content, encoding) };
     } catch (err) {
       return { ok: false, error: err.message };
     }
@@ -435,21 +468,21 @@ app.whenReady().then(async () => {
   // ── IPC: List files ──
   ipcMain.handle('list-files', () => {
     if (!projectDir) return [];
-    return listTexFiles(projectDir);
+    return listProjectFiles(projectDir);
   });
 
   // ── IPC: Create file ──
   ipcMain.handle('create-file', async (_e, relPath) => {
     if (!projectDir) return { ok: false, error: 'No project open' };
-    const full = path.join(projectDir, relPath);
     try {
+      const full = resolveInside(projectDir, relPath);
       // Create parent directories if needed
       const dir = path.dirname(full);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       if (fs.existsSync(full)) return { ok: false, error: 'File already exists' };
       fs.writeFileSync(full, '', 'utf-8');
       log(`Created file: ${relPath}`);
-      return { ok: true, files: listTexFiles(projectDir) };
+      return { ok: true, files: listProjectFiles(projectDir) };
     } catch (err) {
       return { ok: false, error: err.message };
     }
@@ -474,7 +507,7 @@ app.whenReady().then(async () => {
         fs.copyFileSync(src, dest);
         log(`Uploaded: ${name}`);
       }
-      return { ok: true, files: listTexFiles(projectDir) };
+      return { ok: true, files: listProjectFiles(projectDir) };
     } catch (err) {
       return { ok: false, error: err.message };
     }
@@ -839,6 +872,8 @@ app.whenReady().then(async () => {
     return { ok: true };
   });
 });
+
+app.on('before-quit', () => { quitting = true; });
 
 app.on('window-all-closed', () => {
   if (syncEngine) syncEngine.stop();

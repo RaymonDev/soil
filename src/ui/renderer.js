@@ -10,6 +10,7 @@ let pdfDoc       = null;
 let pdfPage      = 1;
 let pdfZoom      = 1.0;
 let pendingSave  = null;
+let projectDir   = null;
 let pdfjsLib     = null;
 
 // Auto-compile state
@@ -26,6 +27,15 @@ const SAVE_DEBOUNCE = 800; // ms
 
 // Editor and PDF libraries ship with the app — never load them from the network
 const LIBS = new URL('../../node_modules/', window.location.href).href;
+
+// Document being edited. Every save goes to the project and path the text was
+// loaded from, never to whatever happens to be open by the time it is written.
+let _doc         = null;       // { dir, path, encoding, diskContent }
+let _dirty       = false;      // editor has edits that are not on disk yet
+let _editVersion = 0;          // bumped on every user edit
+let _openSeq     = 0;          // only the latest openFile() call may win
+let _settingText = false;      // true while Soil itself replaces the editor text
+let _saveQueue   = Promise.resolve(true);
 
 // ── Theme ────────────────────────────────────────────────────
 const $themeToggle = document.getElementById('theme-toggle');
@@ -338,6 +348,7 @@ function initMonaco () {
 
       // Save on content change (debounced) + auto-compile
       monacoEditor.onDidChangeModelContent(() => {
+        if (_settingText) return;   // loading a file is not an edit
         scheduleSave();
         scheduleAutoCompile();
       });
@@ -348,12 +359,7 @@ function initMonaco () {
         label: 'Save File',
         keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
         run: async () => {
-          if (!currentFile) return;
-          clearTimeout(pendingSave);
-          const content = monacoEditor.getValue();
-          const res = await window.soil.writeFile(currentFile, content);
-          if (res.ok) appendLog(`Saved ${currentFile}`);
-          else appendLog('Save error: ' + res.error, 'error');
+          if (currentFile && await flushSave()) appendLog(`Saved ${currentFile}`);
         }
       });
 
@@ -454,16 +460,94 @@ async function renderPdfPage () {
 
 // ── File I/O ─────────────────────────────────────────────────
 
-async function openFile (relPath) {
-  if (!relPath) return;
-  const res = await window.soil.readFile(relPath);
-  if (!res.ok) { appendLog('Read error: ' + res.error, 'error'); return; }
+const NOT_TEXT = /\.(png|jpe?g|gif|pdf|eps)$/i;
 
+/** Editor text exactly as it should be written (keeps line endings and BOM) */
+function editorText () {
+  return monacoEditor.getModel().getValue(monaco.editor.EndOfLinePreference.TextDefined, true);
+}
+
+/** Replace the editor text without it counting as a user edit */
+function setEditorText (text) {
+  _settingText = true;
+  try { monacoEditor.getModel().setValue(text); } finally { _settingText = false; }
+}
+
+function updateReadOnly () {
+  monacoEditor.updateOptions({ readOnly: !_doc });
+}
+
+/** Write unsaved edits to disk now. Resolves false if they could not be saved. */
+function flushSave () {
+  clearTimeout(pendingSave);
+  if (!_doc || !_dirty) return _saveQueue;
+  const doc     = _doc;
+  const content = editorText();
+  _dirty = false;
+  _saveQueue = _saveQueue.then(async () => {
+    const res = await window.soil.writeFile(doc.path, content, { dir: doc.dir, encoding: doc.encoding })
+      .catch(err => ({ ok: false, error: err.message }));
+    if (!res.ok) {
+      appendLog(`Could not save ${doc.path}: ${res.error}`, 'error');
+      if (_doc === doc) _dirty = true;
+      return false;
+    }
+    if (res.encoding !== doc.encoding) {
+      appendLog(`${doc.path} now contains characters its old encoding cannot hold — saved as UTF-8`, 'warn');
+      doc.encoding = res.encoding;
+    }
+    doc.diskContent = content;
+    return true;
+  });
+  return _saveQueue;
+}
+
+/** Leave the editor empty and read-only (project without an editable file) */
+function closeDocument () {
+  _openSeq++;
+  _doc = null;
+  _dirty = false;
+  currentFile = null;
+  setEditorText('% No editable file is open');
+  updateReadOnly();
+}
+
+/** Open a project file in the editor. Resolves true once it is showing. */
+async function openFile (relPath) {
+  if (!relPath || !projectDir || !monacoEditor) return false;
+  const seq = ++_openSeq;
+  const dir = projectDir;
+
+  const res = NOT_TEXT.test(relPath)
+    ? { ok: false, notText: true }
+    : await window.soil.readFile(relPath);
+  if (seq !== _openSeq) return false;
+  if (!res.ok) {
+    appendLog(res.notText
+      ? `${relPath} is not a text file, so it can't be opened in the editor`
+      : `Could not open ${relPath}: ${res.error}`, res.notText ? 'warn' : 'error');
+    switchLogTab('console');
+    $fileSelect.value = currentFile || '';
+    return false;
+  }
+
+  // Save the current file first, including anything typed while reading the new one
+  do {
+    if (!(await flushSave())) {
+      appendLog(`Staying on ${currentFile}, because it has changes that could not be saved`, 'error');
+      $fileSelect.value = currentFile || '';
+      return false;
+    }
+    if (seq !== _openSeq) return false;
+  } while (_dirty);
+
+  _doc = { dir, path: relPath, encoding: res.encoding, diskContent: res.content };
   currentFile = relPath;
-  const model = monacoEditor.getModel();
-  monaco.editor.setModelLanguage(model, 'latex');
-  model.setValue(res.content);
+  monaco.editor.setModelLanguage(monacoEditor.getModel(), 'latex');
+  setEditorText(res.content);
+  updateReadOnly();
   monacoEditor.setScrollTop(0);
+  if (res.encoding !== 'utf-8') appendLog(`${relPath} is not UTF-8 — keeping its Latin-1 encoding`);
 
   // Refresh gutter decorations for the new file
   refreshGutterDecorations();
@@ -475,16 +559,15 @@ async function openFile (relPath) {
 
   // Update selector
   $fileSelect.value = relPath;
+  return true;
 }
 
 function scheduleSave () {
+  if (!_doc) return;
+  _editVersion++;
+  _dirty = true;
   clearTimeout(pendingSave);
-  pendingSave = setTimeout(async () => {
-    if (!currentFile) return;
-    const content = monacoEditor.getValue();
-    const res = await window.soil.writeFile(currentFile, content);
-    if (!res.ok) appendLog('Save error: ' + res.error, 'error');
-  }, SAVE_DEBOUNCE);
+  pendingSave = setTimeout(flushSave, SAVE_DEBOUNCE);
 }
 
 // ── Compile ──────────────────────────────────────────────────
@@ -992,6 +1075,8 @@ function populateFileTree (files) {
     li.dataset.path = f;
     li.addEventListener('click', () => openFile(f));
     $fileTree.appendChild(li);
+
+    if (NOT_TEXT.test(f)) { li.title = 'Images and PDFs can\'t be edited in Soil'; return; }
 
     // Dropdown
     const opt = document.createElement('option');
@@ -1928,6 +2013,7 @@ function wireEvents () {
   // ── IPC from main process ──
   window.soil.onProjectOpened(async (data) => {
     showScreen('editor');
+    projectDir = data.dir;
     populateFileTree(data.files);
     _gitEnabled = data.gitEnabled;
     appendLog('Project loaded: ' + data.dir);
@@ -1956,9 +2042,11 @@ function wireEvents () {
       $syncIndicator.textContent = '● No Git';
       $syncIndicator.className = 'indicator offline';
     }
-    // Auto-open main.tex or first file
-    const first = data.files.includes('main.tex') ? 'main.tex' : data.files[0];
-    if (first) openFile(first);
+    // Auto-open main.tex, else the first .tex, else any other text file
+    const first = data.files.includes('main.tex') ? 'main.tex'
+                : data.files.find(f => /\.tex$/i.test(f)) || data.files.find(f => !NOT_TEXT.test(f));
+    if (first) await openFile(first);
+    else if (await flushSave()) closeDocument();
 
     // Auto-compile on project open
     setTimeout(() => doCompile(), 500);
@@ -1968,6 +2056,9 @@ function wireEvents () {
   });
 
   window.soil.onLog((data) => appendLog(data.msg, data.level));
+
+  // Main process wants everything on disk before closing or reloading
+  window.soil.onFlushRequest(async () => window.soil.flushDone(await flushSave()));
 
   // Refresh gutter when files change on disk
   window.soil.onFileChanged(() => {

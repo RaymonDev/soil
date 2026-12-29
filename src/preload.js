@@ -12,9 +12,13 @@ contextBridge.exposeInMainWorld('soil', {
 
   // ── File I/O ──
   readFile    : (relPath)          => ipcRenderer.invoke('read-file', relPath),
-  writeFile   : (relPath, content) => ipcRenderer.invoke('write-file', relPath, content),
+  writeFile   : (relPath, content, opts) => ipcRenderer.invoke('write-file', relPath, content, opts),
   createFile  : (relPath)          => ipcRenderer.invoke('create-file', relPath),
   uploadFiles : ()                 => ipcRenderer.invoke('upload-files'),
+
+  // ── Save before close / reload ──
+  onFlushRequest : (cb) => ipcRenderer.on('flush-request', () => cb()),
+  flushDone      : (ok) => ipcRenderer.send('flush-done', ok),
 
   // ── Compiler ──
   compile     : (mainTex) => ipcRenderer.invoke('compile', mainTex),
