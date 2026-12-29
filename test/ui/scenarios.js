@@ -130,11 +130,14 @@ module.exports = {
   async tokenIsEncrypted (page) {
     const data = page.app.getPath('userData');
     const legacy = path.join(data, '.soil-git-token'), stored = path.join(data, '.soil-git-token.enc');
-    assert.equal(fs.existsSync(legacy), false, 'the plain file from older versions is replaced');
+    const encrypts = require('electron').safeStorage.isEncryptionAvailable();
+    if (process.platform !== 'linux') assert.equal(encrypts, true);   // Linux needs a keyring for it
+    assert.equal(fs.existsSync(legacy), !encrypts, 'the plain file from older versions is replaced');
     assert.equal((await page.run(() => window.soil.getGitToken())).masked, 'olp_' + '•'.repeat(12) + '7890');
-    assert.doesNotMatch(fs.readFileSync(stored, 'latin1'), /olp_/);
+    if (encrypts) assert.doesNotMatch(fs.readFileSync(stored, 'latin1'), /olp_/);
+    else assert.equal(fs.statSync(legacy).mode & 0o077, 0, 'only the user can read it');
     await page.run(() => window.soil.clearGitToken());
-    assert.equal(fs.existsSync(stored), false);
+    assert.equal(fs.existsSync(stored) || fs.existsSync(legacy), false);
     assert.equal((await page.run(() => window.soil.getGitToken())).hasToken, false);
   },
 
@@ -232,8 +235,9 @@ module.exports = {
       editor: getComputedStyle(document.querySelector('.monaco-editor .monaco-editor-background')).backgroundColor,
       sheet: getComputedStyle(document.getElementById('editor-pane')).backgroundColor
     }));
-    const seen = {};
-    for (const theme of ['light', 'dark']) {
+    const seen = {}, system = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+    // Ends on the theme the system doesn't use, so that going back to it changes something
+    for (const theme of system === 'dark' ? ['dark', 'light'] : ['light', 'dark']) {
       await page.click(`.theme-btn[data-theme="${theme}"]`);
       await page.until(() => nativeTheme.themeSource === theme, 'window theme');
       await page.sleep(200);
@@ -243,8 +247,10 @@ module.exports = {
     assert.notDeepEqual(seen.light, seen.dark);
     await page.click('.theme-btn[data-theme="system"]');
     await page.until(() => nativeTheme.themeSource === 'system', 'window theme');
+    // A hidden window only hears about the change when it draws a frame
+    await page.win.webContents.capturePage(undefined, { stayHidden: true });
     await page.sleep(300);
-    assert.deepEqual(await colours(), seen[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']);
+    assert.deepEqual(await colours(), seen[system]);
     assert.deepEqual(page.problems, []);
   },
 

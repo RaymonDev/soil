@@ -2,6 +2,7 @@
   "name": "soil",
   "version": "1.1.0",
   "main": "src/main.js",
+  "desktopName": "soil.desktop",
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
@@ -88,6 +89,7 @@
       "target": "AppImage",
       "icon": "assets/icon.png",
       "category": "Office",
+      "syncDesktopName": true,
       "artifactName": "Soil-linux-x64.${ext}"
     },
     "nsis": {

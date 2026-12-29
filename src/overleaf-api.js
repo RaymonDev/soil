@@ -57,6 +57,7 @@ class OverleafAPI {
         fs.rmSync(tokenFilePath(false), { force: true });
       } else {
         fs.writeFileSync(tokenFilePath(false), this._gitToken, { mode: 0o600 });
+        fs.chmodSync(tokenFilePath(false), 0o600);   // also when the file was already there
       }
     } catch (err) {
       console.error('[SOIL] Failed to persist Git token:', err.message);

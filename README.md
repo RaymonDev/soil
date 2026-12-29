@@ -72,7 +72,7 @@ Without a premium plan you can still open any folder and use Soil as a local edi
 
 ## Good to know
 
-- **Your token** is encrypted with your system's keychain and is never written into a project.
+- **Your token** is encrypted with your system's keychain and is never written into a project. On Linux without a keyring, it is kept in a file that only your user can read.
 - **Build files** such as `.aux`, `.log` and the PDF stay on your computer. Soil doesn't push them to Overleaf.
 - **Downloads** are checked against their published SHA-256 before they are used.
 - **On Windows,** the tools live in `%APPDATA%\Soil\tools`. If your user name has accents, TinyTeX goes to `C:\ProgramData\Soil` instead, because TeX Live can't run from such a folder.
