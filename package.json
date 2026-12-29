@@ -1,11 +1,12 @@
 {
   "name": "soil",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
     "test:ui": "node --test \"test/ui/*.test.js\"",
+    "icons": "electron scripts/icons.js",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
@@ -19,7 +20,7 @@
   ],
   "author": "Soil Contributors",
   "license": "MIT",
-  "description": "Open-source desktop LaTeX editor and offline two-way synchronization client for Overleaf Premium projects.",
+  "description": "Desktop LaTeX editor that works offline and syncs with Overleaf.",
   "dependencies": {
     "chokidar": "^6.0.1",
     "monaco-editor": "0.58.0",
@@ -38,10 +39,15 @@
     },
     "files": [
       "src/**/*",
+      "!src/icon/**",
+      "assets/icon.{svg,png,ico}",
       "node_modules/**/*",
-      "!node_modules/monaco-editor/{dev,esm,min-maps}/**",
+      "!node_modules/monaco-editor/{dev,esm}/**",
+      "!node_modules/monaco-editor/min/vs/assets/{ts,css,html,json}.worker*",
+      "!node_modules/{marked,dompurify,@vscode,@napi-rs}/**",
       "!node_modules/pdfjs-dist/{legacy,web,types,image_decoders}/**",
-      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/build/{pdf,pdf.worker,pdf.renderer,pdf.sandbox,pdf.sandbox.min}.mjs",
+      "!node_modules/pdfjs-dist/wasm/quickjs*",
       "!node_modules/**/*.map",
       "package.json"
     ],
@@ -56,20 +62,42 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "assets/icon.ico"
+      "icon": "assets/icon.ico",
+      "artifactName": "Soil-windows-x64.${ext}"
     },
     "mac": {
-      "target": "dmg",
-      "icon": "assets/icon.png"
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon-mac.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "Soil-mac-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "writeUpdateInfo": false
     },
     "linux": {
       "target": "AppImage",
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.png",
+      "category": "Office",
+      "artifactName": "Soil-linux-x64.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "installerIcon": "assets/icon.ico"
+      "installerIcon": "assets/icon.ico",
+      "differentialPackage": false
     }
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

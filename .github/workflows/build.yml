@@ -1,41 +1,107 @@
-name: Compilar Soil
+# Cada push a main compila Soil para Windows, macOS y Linux y lo publica en Releases.
+#
+# La versión es la de package.json con el número de ejecución al final: con
+# "1.1.0", la ejecución 25 publica la v1.1.25. Para pasar a 1.2, cambia package.json.
+name: Compilar y publicar Soil
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  compilar-app:
-    runs-on: ${{ matrix.os }}
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Descargar el código del repositorio
+        uses: actions/checkout@v7
 
+      - name: Calcular la versión
+        id: version
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          echo "version=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+  probar:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el código del repositorio
+        uses: actions/checkout@v7
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Instalar las dependencias de Soil
+        run: npm ci
+
+      - name: Ejecutar las pruebas
+        run: npm test
+
+  compilar:
+    needs: [version, probar]
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
-
     steps:
       - name: Descargar el código del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Instalar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
+          cache: npm
 
       - name: Instalar las dependencias de Soil
-        run: npm install
+        run: npm ci
 
-      - name: Compilar los instaladores
-
-        run: npx electron-builder
+      - name: Compilar el instalador
+        shell: bash
+        run: npx electron-builder --publish never -c.extraMetadata.version="$VERSION"
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
 
-      - name: Guardar los archivos generados
-        uses: actions/upload-artifact@v4
+      - name: Guardar el instalador
+        uses: actions/upload-artifact@v7
         with:
-          name: Instaladores-Soil-${{ matrix.os }}
+          name: instalador-${{ matrix.os }}
           path: |
             release/*.exe
             release/*.AppImage
             release/*.dmg
+          if-no-files-found: error
+          retention-days: 5
+
+  # Un solo trabajo crea la versión, cuando ya están todos los instaladores:
+  # así nunca se publica a medias
+  publicar:
+    needs: [version, compilar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Reunir los instaladores
+        uses: actions/download-artifact@v8
+        with:
+          path: instaladores
+          merge-multiple: true
+
+      - name: Publicar en Releases
+        run: |
+          jq -r '.commits[]?.message | split("\n")[0] | "- " + .' "$GITHUB_EVENT_PATH" > cambios.md
+          gh release create "v$VERSION" instaladores/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Soil $VERSION" --notes-file cambios.md --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
