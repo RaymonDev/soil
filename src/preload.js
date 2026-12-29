@@ -12,6 +12,11 @@ function subscribe (channel, cb) {
 }
 
 contextBridge.exposeInMainWorld('soil', {
+  // ── Window ──
+  platform       : process.platform,
+  setWindowTheme : (theme, symbolColor) => ipcRenderer.send('window-theme', theme, symbolColor),
+  showMenu       : (x, y)               => ipcRenderer.send('show-menu', x, y),
+
   // ── Project ──
   cloneProject : (gitUrl) => ipcRenderer.invoke('clone-project', gitUrl),
   openProject  : ()       => ipcRenderer.invoke('open-project'),

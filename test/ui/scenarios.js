@@ -139,12 +139,13 @@ module.exports = {
   },
 
   async compilesWholeProject (page, { dir, other }) {
-    const compiled = () => page.until(async () => /^[✓✗]/.test(await page.text('#compile-indicator')) && page.text('#compile-indicator'), 'compile', 25000);
+    const state    = () => page.run(() => document.getElementById('compile-indicator').dataset.state);
+    const compiled = () => page.until(async () => ['ok', 'error'].includes(await state()) && page.text('#compile-indicator'), 'compile', 25000);
     const pageInfo = () => page.text('#pdf-page-info');
     const compile  = async () => { await page.click('#btn-compile'); await page.sleep(100); return compiled(); };
 
     await page.open(dir);
-    assert.equal(await compiled(), '✓ Compiled');
+    assert.equal(await compiled(), 'Compiled');
     await page.until(async () => await pageInfo() === '1 / 3', 'PDF preview');
     await page.click('#pdf-next');
     await page.until(async () => await pageInfo() === '2 / 3', 'next page');
@@ -153,11 +154,12 @@ module.exports = {
     await page.click('#file-tree li[data-path="chapters/one.tex"]');
     await page.until(async () => /first chapter/.test(await page.editor()), 'chapter');
     await page.type('\\newpage more');
-    assert.equal(await compile(), '✓ Compiled');
+    assert.equal(await compile(), 'Compiled');
     await page.until(async () => await pageInfo() === '2 / 4', 'same page of the new PDF');
 
     await page.type('\n\n\\oops\n');
-    assert.equal(await compile(), '✗ Compiled with errors');
+    assert.equal(await compile(), 'Compiled with errors');
+    assert.equal(await page.run(() => document.getElementById('log-panel').classList.contains('collapsed')), false, 'problems are shown');
     assert.match(await page.text('.compile-issue'), /Undefined control sequence \\oops.*chapters\/one\.tex:3/);
     await page.click('#file-tree li[data-path="main.tex"]');
     await page.until(async () => /documentclass/.test(await page.editor()), 'main.tex');
@@ -168,7 +170,7 @@ module.exports = {
     // Another project must not show this one's PDF, even if it is still loading
     for (const wait of [0, 20, 60]) {
       await page.open(dir);
-      assert.equal(await compile(), '✗ Compiled with errors');
+      assert.equal(await compile(), 'Compiled with errors');
       await page.sleep(wait);
       await page.open(other);
       assert.equal(await pageInfo(), '—');
@@ -198,6 +200,52 @@ module.exports = {
       ['question 1', 'answer 1', 'question 2', 'answer 2', 'question 3', 'answer 3']);
     assert.deepEqual(requests[2].messages.slice(1).map(m => m.content.split('\n')[0]),
       ['question 1', 'answer 1', 'question 2', 'answer 2', 'question 3']);
+  },
+
+  async worksFromTheKeyboard (page, { dir }) {
+    const press = (key) => page.run((k) => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }, key);
+    const focused = () => page.run(() => document.activeElement.id);
+    await page.click('#btn-clone');
+    await page.until(async () => await focused() === 'git-url', 'focus in the dialog');
+    assert.equal(await page.run(() => document.getElementById('welcome-screen').inert), true, 'the page behind a dialog is out of reach');
+    await press('Escape');
+    assert.equal(await page.hidden('#clone-dialog'), true);
+    await page.until(async () => !(await page.run(() => document.getElementById('welcome-screen').inert)), 'page to be usable again');
+
+    // Folders open and close, and show the file being edited
+    await page.open(dir);
+    const files = () => page.run(() => [...document.querySelectorAll('#file-tree li[data-path]')].map(li => li.dataset.path));
+    assert.deepEqual(await files(), ['parts/deep/two.tex', 'parts/one.tex', 'main.tex']);
+    await page.run(() => document.querySelector('#file-tree li[data-dir="parts"]').focus());
+    await press('Enter');
+    assert.deepEqual(await files(), ['main.tex']);
+    await page.run(() => { const s = document.getElementById('file-select'); s.value = 'parts/deep/two.tex'; s.dispatchEvent(new Event('change')); });
+    await page.until(async () => /second part/.test(await page.editor()), 'file');
+    assert.equal((await files()).length, 3);
+    assert.equal(await page.run(() => document.querySelector('#file-tree li.active').dataset.path), 'parts/deep/two.tex');
+  },
+
+  async themesReachEveryPart (page) {
+    const { nativeTheme } = require('electron');
+    const colours = () => page.run(() => ({
+      page: getComputedStyle(document.body).backgroundColor,
+      editor: getComputedStyle(document.querySelector('.monaco-editor .monaco-editor-background')).backgroundColor,
+      sheet: getComputedStyle(document.getElementById('editor-pane')).backgroundColor
+    }));
+    const seen = {};
+    for (const theme of ['light', 'dark']) {
+      await page.click(`.theme-btn[data-theme="${theme}"]`);
+      await page.until(() => nativeTheme.themeSource === theme, 'window theme');
+      await page.sleep(200);
+      seen[theme] = await colours();
+      assert.equal(seen[theme].editor, seen[theme].sheet, 'the editor matches its pane');
+    }
+    assert.notDeepEqual(seen.light, seen.dark);
+    await page.click('.theme-btn[data-theme="system"]');
+    await page.until(() => nativeTheme.themeSource === 'system', 'window theme');
+    await page.sleep(300);
+    assert.deepEqual(await colours(), seen[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']);
+    assert.deepEqual(page.problems, []);
   },
 
   async linksOpenInBrowser (page) {

@@ -9,7 +9,7 @@ let projectFiles = [];
 let pdfDoc       = null;
 let pdfUrl       = null;   // document being shown
 let pdfPage      = 1;
-let pdfZoom      = 1.0;
+let pdfZoom      = null;   // null fits the page to the pane
 let pendingSave  = null;
 let projectDir   = null;
 let pdfjsLib     = null;
@@ -40,49 +40,98 @@ let _saveQueue   = Promise.resolve(true);
 
 // ── Theme ────────────────────────────────────────────────────
 const $themeToggle = document.getElementById('theme-toggle');
-let _currentTheme = localStorage.getItem('soil-theme') || 'dark';
+const prefersDark  = window.matchMedia('(prefers-color-scheme: dark)');
+let _currentTheme  = localStorage.getItem('soil-theme') || 'system';
+
+const isDark = () => (_currentTheme === 'system' ? prefersDark.matches : _currentTheme === 'dark');
+
+/** Current value of a colour from style.css, as #rrggbbaa */
+function cssColor (name) {
+  const probe = cssColor.probe ??= document.body.appendChild(Object.assign(document.createElement('i'), { hidden: true }));
+  probe.style.color = `var(${name})`;
+  const [r, g, b, a = 1] = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
+  return '#' + [r, g, b, a * 255].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
 
 function applyTheme (theme) {
   _currentTheme = theme;
-  localStorage.setItem('soil-theme', theme);
+  if (theme === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
 
-  // Resolve effective theme
-  let effective = theme;
-  if (theme === 'system') {
-    effective = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-
-  // Apply to DOM
-  if (effective === 'light') {
-    document.documentElement.setAttribute('data-theme', 'light');
-  } else {
-    document.documentElement.removeAttribute('data-theme');
-  }
-
-  // Update toggle buttons
   $themeToggle.querySelectorAll('.theme-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.theme === theme);
+    btn.setAttribute('aria-pressed', btn.dataset.theme === theme);
   });
+  window.soil.setWindowTheme(theme, cssColor('--text').slice(0, 7));
+  if (typeof monaco !== 'undefined') applyEditorTheme();
+}
 
-  // Switch Monaco theme
-  if (typeof monaco !== 'undefined') {
-    monaco.editor.setTheme(effective === 'light' ? 'soil-light' : 'soil-dark');
-  }
+/** The editor uses the same colours as the rest of the app */
+function applyEditorTheme () {
+  const ink = (name) => cssColor(name).slice(1, 7);
+  monaco.editor.defineTheme('soil', {
+    base: isDark() ? 'vs-dark' : 'vs',
+    inherit: true,
+    rules: [
+      { token: '', foreground: ink('--text') },
+      { token: 'heading', foreground: ink('--text'), fontStyle: 'bold' },
+      { token: 'keyword', foreground: ink('--code-command') },
+      { token: 'type', foreground: ink('--code-env') },
+      { token: 'string', foreground: ink('--code-math') },
+      { token: 'comment', foreground: ink('--code-comment'), fontStyle: 'italic' },
+      { token: 'delimiter', foreground: ink('--code-brace') }
+    ],
+    colors: {
+      'editor.background': cssColor('--sheet'),
+      'editorGutter.background': cssColor('--sheet'),
+      'editor.foreground': cssColor('--text'),
+      'editorCursor.foreground': cssColor('--accent'),
+      'editor.lineHighlightBackground': cssColor('--hover'),
+      'editor.lineHighlightBorder': '#00000000',
+      'editor.selectionBackground': cssColor('--code-select'),
+      'editor.inactiveSelectionBackground': cssColor('--hover'),
+      'editor.selectionHighlightBackground': cssColor('--accent-wash'),
+      'editor.wordHighlightBackground': cssColor('--hover'),
+      'editorBracketMatch.background': cssColor('--accent-wash'),
+      'editorBracketMatch.border': '#00000000',
+      'editorBracketHighlight.foreground1': cssColor('--code-brace'),
+      'editorBracketHighlight.foreground2': cssColor('--code-env'),
+      'editorBracketHighlight.foreground3': cssColor('--info'),
+      'editorIndentGuide.background1': cssColor('--line'),
+      'editorIndentGuide.activeBackground1': cssColor('--field'),
+      'editorLineNumber.foreground': cssColor('--code-lineno'),
+      'editorLineNumber.activeForeground': cssColor('--text-2'),
+      'editorOverviewRuler.border': '#00000000',
+      'editorWidget.background': cssColor('--raised'),
+      'editorWidget.border': cssColor('--line'),
+      'editorHoverWidget.background': cssColor('--raised'),
+      'editorHoverWidget.border': cssColor('--line'),
+      'input.background': cssColor('--sheet'),
+      'focusBorder': cssColor('--accent'),
+      'scrollbar.shadow': '#00000000',
+      'widget.shadow': '#00000030'
+    }
+  });
+  monaco.editor.setTheme('soil');
 }
 
 // Listen for system preference changes
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+prefersDark.addEventListener('change', () => {
   if (_currentTheme === 'system') applyTheme('system');
 });
 
-// Wire toggle buttons
 $themeToggle.addEventListener('click', (e) => {
   const btn = e.target.closest('.theme-btn');
   if (!btn) return;
+  localStorage.setItem('soil-theme', btn.dataset.theme);
   applyTheme(btn.dataset.theme);
 });
 
-// Apply saved theme immediately
+document.documentElement.dataset.platform = window.soil.platform;
+if (window.soil.platform === 'darwin') {
+  document.querySelectorAll('[title*="Ctrl+"]').forEach(el => { el.title = el.title.replace('Ctrl+', '⌘').replace('Shift+', '⇧'); });
+  document.querySelectorAll('kbd').forEach(el => { if (el.textContent === 'Ctrl') el.textContent = '⌘'; });
+}
 applyTheme(_currentTheme);
 
 // ── DOM refs ─────────────────────────────────────────────────
@@ -104,7 +153,8 @@ const $autoCompile   = document.getElementById('auto-compile-select');
 const $syncIndicator = document.getElementById('sync-indicator');
 const $compileInd    = document.getElementById('compile-indicator');
 const $pdfCanvas     = document.getElementById('pdf-canvas');
-const $pdfPlaceholder= document.getElementById('pdf-placeholder');
+const $pdfPane       = document.getElementById('pdf-pane');
+const $pdfViewer     = document.getElementById('pdf-viewer');
 const $pdfPageInfo   = document.getElementById('pdf-page-info');
 const $pdfZoomLevel  = document.getElementById('pdf-zoom-level');
 const $logContent    = document.getElementById('log-content');
@@ -114,6 +164,9 @@ const $btnNewFile    = document.getElementById('btn-new-file');
 const $btnUploadFile = document.getElementById('btn-upload-file');
 const $btnDownloadPdf= document.getElementById('btn-download-pdf');
 const $btnBackProjects = document.getElementById('btn-back-projects');
+const $projectName   = document.getElementById('project-name');
+const $homeSheet     = document.querySelector('.home-sheet');
+const $loginLabel    = document.getElementById('overleaf-login-label');
 
 // Git token dialog
 const $gitTokenDialog  = document.getElementById('git-token-dialog');
@@ -227,6 +280,45 @@ function appendLog (msg, level = 'info') {
   $logContent.scrollTop = $logContent.scrollHeight;
 }
 
+/** One of the icons at the top of index.html */
+function icon (name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  svg.setAttribute('class', 'icon');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
+
+function element (tag, className, ...children) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.append(...children);
+  return el;
+}
+
+/** Status line with a dot: 'idle', 'ok', 'busy' or 'error' */
+function setStatus (el, text, state = 'idle') {
+  el.textContent = text;
+  el.dataset.state = state;
+}
+const setSync = (text, state) => setStatus($syncIndicator, text, state);
+
+/** Log something the user should see now, wherever they are looking */
+function notify (msg, level = 'error') {
+  appendLog(msg, level);
+  const $toasts = document.getElementById('toasts');
+  for (const old of $toasts.children) if (old.dataset.msg === msg) old.remove();
+  const close = element('button', 'icon-btn', icon('x'));
+  close.title = 'Dismiss';
+  close.setAttribute('aria-label', 'Dismiss');
+  const toast = element('div', `toast ${level}`, icon(level === 'error' ? 'error' : 'warning'), element('p', '', msg), close);
+  toast.dataset.msg = msg;
+  close.addEventListener('click', () => toast.remove());
+  setTimeout(() => toast.remove(), 10000);
+  $toasts.append(toast);
+}
+
 function showScreen (name) {
   $welcome.classList.toggle('active', name === 'welcome');
   $editor.classList.toggle('active',  name === 'editor');
@@ -247,101 +339,28 @@ function initMonaco () {
       monaco.languages.register({ id: 'latex' });
       monaco.languages.setMonarchTokensProvider('latex', getLatexTokens());
 
-      // Register Soil dark theme
-      monaco.editor.defineTheme('soil-dark', {
-        base: 'vs-dark',
-        inherit: true,
-        rules: [
-          { token: '', foreground: 'e0e0e0', background: '1a1a1a' },
-          { token: 'comment', foreground: '555555', fontStyle: 'italic' },
-          { token: 'keyword', foreground: '5c9fd6' },
-          { token: 'string', foreground: '6dbf73' },
-          { token: 'delimiter', foreground: '8a8a8a' },
-          { token: 'delimiter.bracket', foreground: 'd4952a' },
-          { token: 'delimiter.square', foreground: 'd4952a' },
-        ],
-        colors: {
-          'editor.background': '#1a1a1a',
-          'editor.foreground': '#e0e0e0',
-          'editor.lineHighlightBackground': '#22222240',
-          'editor.selectionBackground': '#33333380',
-          'editor.inactiveSelectionBackground': '#2a2a2a40',
-          'editorCursor.foreground': '#43a047',
-          'editorWhitespace.foreground': '#2a2a2a',
-          'editorIndentGuide.background': '#2a2a2a',
-          'editorIndentGuide.activeBackground': '#3e3e3e',
-          'editorLineNumber.foreground': '#555555',
-          'editorLineNumber.activeForeground': '#8a8a8a',
-          'editorGutter.background': '#1a1a1a',
-          'editor.selectionHighlightBackground': '#43a04714',
-          'editorBracketMatch.background': '#43a04718',
-          'editorBracketMatch.border': '#43a04750',
-          'scrollbar.shadow': '#00000000',
-          'scrollbarSlider.background': '#3e3e3e50',
-          'scrollbarSlider.hoverBackground': '#3e3e3e80',
-          'scrollbarSlider.activeBackground': '#3e3e3ea0',
-          'minimap.background': '#1a1a1a',
-        }
-      });
-
-      // Register Soil light theme
-      monaco.editor.defineTheme('soil-light', {
-        base: 'vs',
-        inherit: true,
-        rules: [
-          { token: '', foreground: '2c2c2c', background: 'f4f1ec' },
-          { token: 'comment', foreground: '9a9894', fontStyle: 'italic' },
-          { token: 'keyword', foreground: '2e7d32' },
-          { token: 'string', foreground: '43a047' },
-          { token: 'delimiter', foreground: '636360' },
-          { token: 'delimiter.bracket', foreground: 'b5651d' },
-          { token: 'delimiter.square', foreground: 'b5651d' },
-        ],
-        colors: {
-          'editor.background': '#f4f1ec',
-          'editor.foreground': '#2c2c2c',
-          'editor.lineHighlightBackground': '#efe9e440',
-          'editor.selectionBackground': '#43a04720',
-          'editor.inactiveSelectionBackground': '#e6e1dc40',
-          'editorCursor.foreground': '#43a047',
-          'editorWhitespace.foreground': '#dad5d0',
-          'editorIndentGuide.background': '#dad5d0',
-          'editorIndentGuide.activeBackground': '#bdb8b3',
-          'editorLineNumber.foreground': '#b5b0ab',
-          'editorLineNumber.activeForeground': '#636360',
-          'editorGutter.background': '#f4f1ec',
-          'editor.selectionHighlightBackground': '#43a04710',
-          'editorBracketMatch.background': '#43a04712',
-          'editorBracketMatch.border': '#43a04740',
-          'scrollbar.shadow': '#00000008',
-          'scrollbarSlider.background': '#b5b0ab50',
-          'scrollbarSlider.hoverBackground': '#b5b0ab80',
-          'scrollbarSlider.activeBackground': '#b5b0aba0',
-          'minimap.background': '#f4f1ec',
-        }
-      });
-
-      // Determine initial theme
-      const savedTheme = localStorage.getItem('soil-theme') || 'dark';
-      let initEffective = savedTheme;
-      if (savedTheme === 'system') {
-        initEffective = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      }
+      applyEditorTheme();
 
       monacoEditor = monaco.editor.create(
         document.getElementById('monaco-container'),
         {
           value: '% Open or clone a project to start editing',
           language: 'latex',
-          theme: initEffective === 'light' ? 'soil-light' : 'soil-dark',
-          fontFamily: "'Cascadia Code', 'Fira Code', 'JetBrains Mono', Consolas, monospace",
+          theme: 'soil',
+          fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono'),
           fontSize: 14,
+          lineHeight: 22,
+          padding: { top: 6, bottom: 16 },
           lineNumbers: 'on',
+          lineNumbersMinChars: 3,
           wordWrap: 'on',
-          minimap: { enabled: true },
+          minimap: { enabled: false },       // the ruler on the right shows problems and changes
+          overviewRulerBorder: false,
+          hideCursorInOverviewRuler: true,
           glyphMargin: true,
           automaticLayout: true,
           scrollBeyondLastLine: false,
+          smoothScrolling: true,
           renderWhitespace: 'selection',
           bracketPairColorization: { enabled: true },
           tabSize: 2,
@@ -393,26 +412,34 @@ function getLatexTokens () {
     tokenPostfix: '.tex',
     tokenizer: {
       root: [
-        [/\\[a-zA-Z@]+/, 'keyword'],        // commands
-        [/\\[{}$&#%_^~]/, 'keyword'],        // escaped specials
+        [/(\\(?:part|chapter|(?:sub)*section|(?:sub)?paragraph|title)\*?)(\s*)(\{)/, ['keyword', '', { token: 'delimiter', next: '@heading' }]],
+        [/(\\(?:begin|end))(\s*)(\{)([^}]*)(\})/, ['keyword', '', 'delimiter', 'type', 'delimiter']],
+        [/\\[a-zA-Z@]+\*?/, 'keyword'],      // commands
+        [/\\\[/, { token: 'string', next: '@mathBrackets' }],
+        [/\\\(/, { token: 'string', next: '@mathParens' }],
+        [/\\./, 'keyword'],                 // escaped specials, line break
         [/%.*$/, 'comment'],                 // line comments
         [/\$\$/, { token: 'string', next: '@mathDisplay' }],
         [/\$/, { token: 'string', next: '@mathInline' }],
-        [/[{}]/, 'delimiter.bracket'],
-        [/\[|\]/, 'delimiter.square'],
-        [/[&]/, 'delimiter'],
-        [/\\\\/, 'keyword'],                 // line break
+        [/[{}[\]&]/, 'delimiter'],
       ],
-      mathInline: [
-        [/[^$\\]+/, 'string'],
-        [/\\[a-zA-Z@]+/, 'string'],
-        [/\$/, { token: 'string', next: '@pop' }],
+      heading: [
+        [/\}/, { token: 'delimiter', next: '@pop' }],
+        [/\{/, { token: 'delimiter', next: '@heading' }],
+        [/\\(?:[a-zA-Z@]+|.)/, 'keyword'],
+        [/%.*$/, 'comment'],
+        [/\$/, { token: 'string', next: '@mathInline' }],
+        [/[^\\{}$%]+/, 'heading'],
       ],
-      mathDisplay: [
-        [/[^$\\]+/, 'string'],
-        [/\\[a-zA-Z@]+/, 'string'],
-        [/\$\$/, { token: 'string', next: '@pop' }],
-      ]
+      math: [
+        [/%.*$/, 'comment'],
+        [/\\(?:[a-zA-Z@]+|.)/, 'string'],
+        [/[^$\\%]+/, 'string'],
+      ],
+      mathInline  : [[/\$/, { token: 'string', next: '@pop' }], { include: '@math' }],
+      mathDisplay : [[/\$\$/, { token: 'string', next: '@pop' }], { include: '@math' }],
+      mathBrackets: [[/\\\]/, { token: 'string', next: '@pop' }], { include: '@math' }],
+      mathParens  : [[/\\\)/, { token: 'string', next: '@pop' }], { include: '@math' }]
     }
   };
 }
@@ -447,7 +474,7 @@ async function loadPdf (url) {
     pdfPage = url === pdfUrl ? Math.min(pdfPage, doc.numPages) : 1;
     pdfDoc  = doc;
     pdfUrl  = url;
-    $pdfPlaceholder.classList.add('hidden');
+    $pdfPane.classList.add('loaded');
     await renderPdfPage();
     old?.loadingTask.destroy();
   } catch (err) {
@@ -465,29 +492,37 @@ function clearPdf () {
   pdfPage = 1;
   $pdfCanvas.width = $pdfCanvas.height = 0;
   $pdfPageInfo.textContent = '—';
-  $pdfPlaceholder.classList.remove('hidden');
+  $pdfPane.classList.remove('loaded');
 }
 
-let _pdfRender    = null;   // render in progress; a canvas allows only one
+const PDF_100     = 96 / 72;   // CSS pixels per PDF point at 100%
+let _pdfRender    = null;      // render in progress
 let _pdfRenderSeq = 0;
 let _pdfLoadSeq   = 0;
+
+function pdfScale (page) {
+  if (pdfZoom) return pdfZoom * PDF_100;
+  const room = $pdfViewer.clientWidth - 32;   // its padding
+  return Math.min(Math.max(room / page.getViewport({ scale: 1 }).width, 0.3), 2.5);
+}
 
 async function renderPdfPage () {
   if (!pdfDoc) return;
   const seq  = ++_pdfRenderSeq;
   const doc  = pdfDoc;
   const page = await doc.getPage(pdfPage).catch(err => { if (doc === pdfDoc) throw err; });
-  if (seq !== _pdfRenderSeq) return;
-  if (_pdfRender) {
-    _pdfRender.cancel();
-    await _pdfRender.promise.catch(() => {});
-  }
   if (seq !== _pdfRenderSeq) return;   // a newer request took over
-  const vp     = page.getViewport({ scale: pdfZoom * 1.5 });
-  const canvas = $pdfCanvas;
-  canvas.width  = vp.width;
-  canvas.height = vp.height;
-  const task = _pdfRender = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+  _pdfRender?.cancel();
+
+  // Drawn out of sight at the screen's real resolution; the previous page stays
+  // up until the new one is ready
+  const scale   = pdfScale(page);
+  const density = window.devicePixelRatio || 1;
+  const vp      = page.getViewport({ scale: scale * density });
+  const drawing = document.createElement('canvas');
+  drawing.width  = Math.floor(vp.width);
+  drawing.height = Math.floor(vp.height);
+  const task = _pdfRender = page.render({ canvasContext: drawing.getContext('2d'), viewport: vp });
   try { await task.promise; } catch (err) {
     if (err?.name !== 'RenderingCancelledException') throw err;
     return;
@@ -495,9 +530,33 @@ async function renderPdfPage () {
     if (_pdfRender === task) _pdfRender = null;
   }
   if (seq !== _pdfRenderSeq) return;
+  $pdfCanvas.width  = drawing.width;
+  $pdfCanvas.height = drawing.height;
+  $pdfCanvas.style.width = `${drawing.width / density}px`;
+  $pdfCanvas.getContext('2d').drawImage(drawing, 0, 0);
   $pdfPageInfo.textContent = `${pdfPage} / ${doc.numPages}`;
-  $pdfZoomLevel.textContent = `${Math.round(pdfZoom * 100)}%`;
+  $pdfZoomLevel.textContent = `${Math.round(scale / PDF_100 * 100)}%`;
 }
+
+function turnPdfPage (by) {
+  if (!pdfDoc || pdfPage + by < 1 || pdfPage + by > pdfDoc.numPages) return;
+  pdfPage += by;
+  $pdfViewer.scrollTop = 0;
+  renderPdfPage();
+}
+
+function zoomPdf (by) {
+  const shown = pdfZoom || parseInt($pdfZoomLevel.textContent, 10) / 100;
+  pdfZoom = Math.min(3, Math.max(0.3, Math.round((shown + by) * 10) / 10));
+  renderPdfPage();
+}
+
+let _fitTimer = null;
+new ResizeObserver(() => {
+  if (pdfZoom || !pdfDoc) return;
+  clearTimeout(_fitTimer);
+  _fitTimer = setTimeout(renderPdfPage, 80);
+}).observe($pdfViewer);
 
 // ── File I/O ─────────────────────────────────────────────────
 
@@ -531,7 +590,7 @@ async function reloadDocument () {
   const res = await window.soil.readFile(doc.path);
   if (_doc !== doc || _dirty || _editVersion !== version || doc.dir !== projectDir) return;
   if (!res.ok) {
-    appendLog(`${doc.path} no longer exists`, 'warn');
+    notify(`${doc.path} no longer exists`, 'warn');
     closeDocument();
     return;
   }
@@ -577,8 +636,7 @@ async function withFilesLocked (operation) {
 /** Tell the user which files need a decision, and open the first one */
 async function showConflict (result) {
   const files = result.files || [];
-  $syncIndicator.textContent = '● Conflict';
-  $syncIndicator.className = 'indicator error';
+  setSync('Conflict', 'error');
   appendLog(result.error, 'warn');
 
   document.getElementById('conflict-message').textContent = result.error + '.';
@@ -612,7 +670,7 @@ function flushSave () {
     const res = await window.soil.writeFile(doc.path, content, { dir: doc.dir, encoding: doc.encoding })
       .catch(err => ({ ok: false, error: err.message }));
     if (!res.ok) {
-      appendLog(`Could not save ${doc.path}: ${res.error}`, 'error');
+      notify(`Could not save ${doc.path}: ${res.error}`);
       if (_doc === doc) _dirty = true;
       return false;
     }
@@ -647,10 +705,9 @@ async function openFile (relPath) {
     : await window.soil.readFile(relPath);
   if (seq !== _openSeq) return false;
   if (!res.ok) {
-    appendLog(res.notText
+    notify(res.notText
       ? `${relPath} is not a text file, so it can't be opened in the editor`
       : `Could not open ${relPath}: ${res.error}`, res.notText ? 'warn' : 'error');
-    switchLogTab('console');
     $fileSelect.value = currentFile || '';
     return false;
   }
@@ -658,7 +715,7 @@ async function openFile (relPath) {
   // Save the current file first, including anything typed while reading the new one
   do {
     if (!(await flushSave())) {
-      appendLog(`Staying on ${currentFile}, because it has changes that could not be saved`, 'error');
+      notify(`Staying on ${currentFile}, because it has changes that could not be saved`);
       $fileSelect.value = currentFile || '';
       return false;
     }
@@ -677,6 +734,10 @@ async function openFile (relPath) {
   refreshGutterDecorations();
 
   // Highlight in file tree
+  for (let dir = relPath; dir.includes('/');) {   // show it, even if its folder was closed
+    dir = dir.slice(0, dir.lastIndexOf('/'));
+    if (_closedDirs.delete(dir)) populateFileTree(projectFiles);
+  }
   document.querySelectorAll('#file-tree li').forEach(li => {
     li.classList.toggle('active', li.dataset.path === relPath);
   });
@@ -701,8 +762,7 @@ async function doCompile () {
   const dir = projectDir;
   clearTimeout(compileTimer);
   if (!(await flushSave()) || _pushingNow) return;   // compile what is in the editor
-  $compileInd.textContent = 'Compiling\u2026';
-  $compileInd.className = 'indicator syncing compiling';
+  setStatus($compileInd, 'Compiling…', 'busy');
 
   _compileRunning++;
   let result;
@@ -718,18 +778,11 @@ async function doCompile () {
 
   if (result.ok) {
     const failed = result.errors.length > 0;
-    $compileInd.textContent = failed ? '✗ Compiled with errors' : '✓ Compiled';
-    $compileInd.className = failed ? 'indicator error' : 'indicator online';
+    setStatus($compileInd, failed ? 'Compiled with errors' : 'Compiled', failed ? 'error' : 'ok');
     loadPdf(result.pdfUrl);
   } else {
-    $compileInd.textContent = '✗ Error';
-    $compileInd.className = 'indicator error';
+    setStatus($compileInd, 'Did not compile', 'error');
     appendLog('Compilation failed: ' + (result.error || ''), 'error');
-    // Pulse AI button to hint it can help
-    if (_ollamaRunning) {
-      $btnAI.classList.add('ai-pulse');
-      setTimeout(() => $btnAI.classList.remove('ai-pulse'), 8000);
-    }
   }
 
   // Apply error/warning decorations to the editor
@@ -764,8 +817,7 @@ function applyCompileDecorations (errors, warnings) {
         className: 'line-error',
         inlineClassName: 'line-error-text',
         glyphMarginClassName: 'glyph-error',
-        minimap: { color: '#e05550', position: monaco.editor.MinimapPosition.Inline },
-        overviewRuler: { color: '#e05550', position: monaco.editor.OverviewRulerLane.Right },
+        overviewRuler: { color: cssColor('--error'), position: monaco.editor.OverviewRulerLane.Right },
         glyphMarginHoverMessage: { value: `**Error:** ${err.message}` },
         hoverMessage: { value: `**Error:** ${err.message}` }
       }
@@ -782,8 +834,7 @@ function applyCompileDecorations (errors, warnings) {
         className: 'line-warning',
         inlineClassName: 'line-warning-text',
         glyphMarginClassName: 'glyph-warning',
-        minimap: { color: '#d4952a', position: monaco.editor.MinimapPosition.Inline },
-        overviewRuler: { color: '#d4952a', position: monaco.editor.OverviewRulerLane.Right },
+        overviewRuler: { color: cssColor('--warn'), position: monaco.editor.OverviewRulerLane.Right },
         glyphMarginHoverMessage: { value: `**Warning:** ${warn.message}` },
         hoverMessage: { value: `**Warning:** ${warn.message}` }
       }
@@ -795,107 +846,67 @@ function applyCompileDecorations (errors, warnings) {
 
 // ── Compile errors panel ─────────────────────────────────────
 
+let _hadErrors = false;
+
 function populateCompileErrors (errors, warnings, ok, reason) {
-  $compileErrors.innerHTML = '';
-
-  if (ok && errors.length === 0 && warnings.length === 0) {
-    const el = document.createElement('div');
-    el.className = 'compile-success';
-    el.textContent = '✓ Compilation succeeded — no errors or warnings.';
-    $compileErrors.appendChild(el);
-    // Update the tab badge
-    updateErrorTabBadge(0, 0);
-    return;
+  const failed = !ok || errors.length > 0;
+  if (errors.length || warnings.length) {
+    $compileErrors.replaceChildren(
+      ...errors.map(err => createIssueRow('error', err)),
+      ...warnings.map(warn => createIssueRow('warning', warn)));
+  } else {
+    $compileErrors.replaceChildren(element('p', 'list-empty',
+      ok ? 'No problems.' : `Compilation failed: ${reason || 'the Log tab has the details'}`));
   }
+  setCount('error-count', errors.length);
+  setCount('warning-count', warnings.length);
 
-  if (!ok && errors.length === 0 && warnings.length === 0) {
-    const el = document.createElement('div');
-    el.className = 'compile-empty';
-    el.textContent = `Compilation failed: ${reason || 'see the Console tab for details'}`;
-    $compileErrors.appendChild(el);
-    updateErrorTabBadge(0, 0);
-    return;
-  }
-
-  // Show errors first, then warnings
-  for (const err of errors) {
-    $compileErrors.appendChild(createIssueRow('error', err));
-  }
-  for (const warn of warnings) {
-    $compileErrors.appendChild(createIssueRow('warning', warn));
-  }
-
-  updateErrorTabBadge(errors.length, warnings.length);
-
-  // Auto-switch to errors tab if there are errors and panel is collapsed
-  if (errors.length > 0) {
+  // Open the panel when something breaks, not on every compile while it stays broken
+  if (failed && !_hadErrors) {
     switchLogTab('errors');
-    if ($logPanel.classList.contains('collapsed')) {
-      $logPanel.classList.remove('collapsed');
-      document.getElementById('log-toggle').textContent = '▾';
-    }
+    setLogOpen(true);
   }
+  _hadErrors = failed;
+}
+
+function setCount (id, n) {
+  const el = document.getElementById(id);
+  el.textContent = n || '';
+  el.classList.toggle('hidden', !n);
 }
 
 function createIssueRow (type, issue) {
-  const row = document.createElement('div');
-  row.className = 'compile-issue';
-
-  const icon = document.createElement('span');
-  icon.className = `issue-icon ${type}`;
-  icon.textContent = type === 'error' ? '✗' : '⚠';
-
-  const body = document.createElement('div');
-  body.className = 'issue-body';
-
-  const msg = document.createElement('div');
-  msg.className = 'issue-message';
-  msg.textContent = issue.message;
-
-  body.appendChild(msg);
-
+  const body = element('div', 'issue-body', element('div', 'issue-message', issue.message));
   if (issue.file || issue.line) {
-    const loc = document.createElement('div');
-    loc.className = 'issue-location';
-    let locText = '';
-    if (issue.file) locText += issue.file;
-    if (issue.line) locText += (locText ? ':' : 'line ') + issue.line;
-    loc.textContent = locText;
-    body.appendChild(loc);
+    let where = issue.file || '';
+    if (issue.line) where += (where ? ':' : 'line ') + issue.line;
+    body.append(element('div', 'issue-location', where));
   }
+  const row = element('div', `compile-issue ${type}`, icon(type), body);
+  if (!issue.line) return row;
 
-  row.appendChild(icon);
-  row.appendChild(body);
-
-  // Click to jump to line in editor
-  if (issue.line) {
-    row.addEventListener('click', async () => {
-      const elsewhere = issue.file && issue.file !== currentFile && projectFiles.includes(issue.file);
-      if (elsewhere && !(await openFile(issue.file))) return;
-      if (monacoEditor) {
-        monacoEditor.revealLineInCenter(issue.line);
-        monacoEditor.setPosition({ lineNumber: issue.line, column: 1 });
-        monacoEditor.focus();
-      }
-    });
-  }
-
+  // Click to jump to the line
+  row.classList.add('jump');
+  asButton(row, async () => {
+    const elsewhere = issue.file && issue.file !== currentFile && projectFiles.includes(issue.file);
+    if (elsewhere && !(await openFile(issue.file))) return;
+    if (monacoEditor) {
+      monacoEditor.revealLineInCenter(issue.line);
+      monacoEditor.setPosition({ lineNumber: issue.line, column: 1 });
+      monacoEditor.focus();
+    }
+  });
   return row;
 }
 
-function updateErrorTabBadge (errorCount, warnCount) {
-  const tab = document.querySelector('.log-tab[data-tab="errors"]');
-  if (!tab) return;
-  if (errorCount > 0) {
-    tab.textContent = `Errors & Warnings (${errorCount}E ${warnCount}W)`;
-    tab.style.color = 'var(--error)';
-  } else if (warnCount > 0) {
-    tab.textContent = `Errors & Warnings (${warnCount}W)`;
-    tab.style.color = 'var(--warn)';
-  } else {
-    tab.textContent = 'Errors & Warnings';
-    tab.style.color = '';
-  }
+/** Make a row work with the mouse and the keyboard */
+function asButton (el, action) {
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.addEventListener('click', action);
+  el.addEventListener('keydown', (e) => {
+    if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); action(e); }
+  });
 }
 
 // ── Log panel tabs ───────────────────────────────────────────
@@ -906,11 +917,10 @@ function switchLogTab (tabName) {
   }
   $compileErrors.classList.toggle('active', tabName === 'errors');
   $logContent.classList.toggle('active', tabName === 'console');
-  // Auto-scroll to bottom when switching tabs
   if (tabName === 'console') {
     requestAnimationFrame(() => { $logContent.scrollTop = $logContent.scrollHeight; });
   } else {
-    requestAnimationFrame(() => { $compileErrors.scrollTop = $compileErrors.scrollHeight; });
+    $compileErrors.scrollTop = 0;
   }
 }
 
@@ -924,9 +934,6 @@ async function refreshGutterDecorations () {
   const decorations = [];
 
   for (const hunk of hunks) {
-    const color = hunk.type === 'added'  ? '#43a047'
-               : hunk.type === 'modified' ? '#5c9fd6'
-               : '#e05550';
     const css = hunk.type === 'added'  ? 'gutter-added'
               : hunk.type === 'modified' ? 'gutter-modified'
               : 'gutter-deleted';
@@ -936,8 +943,7 @@ async function refreshGutterDecorations () {
         range: new monaco.Range(line, 1, line, 1),
         options: {
           isWholeLine: true,
-          linesDecorationsClassName: css,
-          minimap: { color, position: monaco.editor.MinimapPosition.Gutter }
+          linesDecorationsClassName: css
         }
       });
     }
@@ -958,7 +964,7 @@ async function doNewFile () {
     openFile(relPath);
     appendLog(`Created ${relPath}`);
   } else {
-    appendLog('Create failed: ' + res.error, 'error');
+    notify('Could not create the file: ' + res.error);
   }
 }
 
@@ -971,7 +977,6 @@ function showNewFileDialog () {
     const $inp = document.getElementById('new-file-name');
     $inp.value = '';
     $dlg.classList.remove('hidden');
-    setTimeout(() => $inp.focus(), 50);
   });
 }
 
@@ -979,18 +984,18 @@ async function doUploadFiles () {
   const res = await window.soil.uploadFiles();
   if (res.ok) {
     populateFileTree(res.files);
-    appendLog('Files uploaded');
+    appendLog('Files added');
   } else if (res.error !== 'Cancelled') {
-    appendLog('Upload failed: ' + res.error, 'error');
+    notify('Could not add the files: ' + res.error);
   }
 }
 
 async function doDownloadPdf () {
   const res = await window.soil.downloadPdf(currentFile);
   if (res.ok) {
-    appendLog('PDF downloaded ✓');
+    appendLog('PDF saved');
   } else if (res.error !== 'Cancelled') {
-    appendLog('Download PDF: ' + res.error, 'error');
+    notify('Could not save the PDF: ' + res.error);
   }
 }
 
@@ -1017,8 +1022,7 @@ function showPushDialog () {
       for (const f of files) {
         const div = document.createElement('div');
         div.className = `changed-file ${f.status}`;
-        const prefix = f.status === 'new' ? '+' : f.status === 'deleted' ? '−' : '~';
-        div.textContent = `${prefix} ${f.path}`;
+        div.textContent = f.path;
         $list.appendChild(div);
       }
     }
@@ -1039,13 +1043,12 @@ async function doPushCommit () {
       if (res.nothingToCommit) {
         appendLog('Nothing to commit');
       } else {
-        $syncIndicator.textContent = '● Committed locally';
-        $syncIndicator.className = 'indicator offline';
+        setSync('Saved, waiting to push');
         appendLog(`Committed ${res.committed} file(s) locally — will push when back online`);
         updateOfflineUnpushedCount();
       }
     } else {
-      appendLog('Local commit error: ' + (res.error || ''), 'error');
+      notify('Could not save your changes for the next push: ' + (res.error || ''));
     }
     return;
   }
@@ -1054,8 +1057,7 @@ async function doPushCommit () {
   const confirmed = await showPushDialog();
   if (!confirmed) return;
 
-  $syncIndicator.textContent = '● Pushing…';
-  $syncIndicator.className = 'indicator syncing';
+  setSync('Pushing…', 'busy');
   appendLog('Push + Commit…');
 
   const result = await withFilesLocked(() => window.soil.pushCommit());
@@ -1063,43 +1065,37 @@ async function doPushCommit () {
     showConflict(result);
   } else if (result.ok) {
     if (result.nothingToCommit) {
-      $syncIndicator.textContent = '● Nothing to push';
-      $syncIndicator.className = 'indicator online';
+      setSync('Nothing to push', 'ok');
       appendLog('Nothing to push');
     } else if (result.offline) {
-      $syncIndicator.textContent = '● Committed locally';
-      $syncIndicator.className = 'indicator offline';
+      setSync('Saved, waiting to push');
       appendLog('Committed locally (offline)');
     } else {
-      $syncIndicator.textContent = '● Pushed ✓';
-      $syncIndicator.className = 'indicator online';
-      appendLog('Push + Commit complete ✓');
+      setSync('Pushed', 'ok');
+      appendLog('Push + Commit complete');
     }
     if (result.updated) scheduleAutoCompile();
   } else if (result.error === 'TOKEN_REQUIRED') {
     showTokenNeeded();
   } else {
-    $syncIndicator.textContent = '● Error';
-    $syncIndicator.className = 'indicator error';
-    appendLog('Push + Commit failed: ' + (result.error || ''), 'error');
+    setSync('Sync failed', 'error');
+    notify('Push failed: ' + (result.error || ''));
   }
 }
 
 /** The token dialog itself is opened by the main process */
 function showTokenNeeded () {
-  $syncIndicator.textContent = '● Token needed';
-  $syncIndicator.className = 'indicator error';
+  setSync('Token needed', 'error');
   appendLog('Overleaf did not accept the Git token — paste a new one, then try again', 'warn');
 }
 
 async function doPull () {
   if (_pushingNow || !projectDir) return;
   if (!_isOnline) {
-    appendLog('Cannot pull — you are offline', 'warn');
+    notify('You are offline. Pull again once you are connected.', 'warn');
     return;
   }
-  $syncIndicator.textContent = '● Pulling…';
-  $syncIndicator.className = 'indicator syncing';
+  setSync('Pulling…', 'busy');
   appendLog('Pulling from Overleaf…');
 
   const result = await withFilesLocked(() => window.soil.pull());
@@ -1108,14 +1104,12 @@ async function doPull () {
   } else if (result.error === 'TOKEN_REQUIRED') {
     showTokenNeeded();
   } else if (result.ok) {
-    $syncIndicator.textContent = '● Up to date';
-    $syncIndicator.className = 'indicator online';
-    appendLog('Pull complete ✓');
+    setSync('Up to date', 'ok');
+    appendLog('Pull complete');
     scheduleAutoCompile();
   } else {
-    $syncIndicator.textContent = '● Error';
-    $syncIndicator.className = 'indicator error';
-    appendLog('Pull failed: ' + (result.error || ''), 'error');
+    setSync('Sync failed', 'error');
+    notify('Pull failed: ' + (result.error || ''));
   }
 }
 
@@ -1131,7 +1125,7 @@ async function updateOfflineUnpushedCount () {
   try {
     const info = await window.soil.hasUnpushed();
     if (info.unpushed && info.count > 0) {
-      $offlineUnpushed.textContent = `(${info.count} unpushed commit${info.count > 1 ? 's' : ''})`;
+      $offlineUnpushed.textContent = `Commits waiting to be pushed: ${info.count}`;
     } else {
       $offlineUnpushed.textContent = '';
     }
@@ -1142,19 +1136,15 @@ function setOfflineUI (offline) {
   _isOnline = !offline;
   if (offline) {
     $offlineBanner.classList.remove('hidden');
-    $syncIndicator.textContent = '● Offline';
-    $syncIndicator.className = 'indicator offline';
-    $btnPush.title = 'Commit locally (offline)';
+    setSync('Offline');
+    $btnPush.title = 'Keep these changes ready for the next push';
     $btnPull.disabled = true;
-    $btnPull.style.opacity = '0.4';
     updateOfflineUnpushedCount();
   } else {
     $offlineBanner.classList.add('hidden');
-    $btnPush.title = 'Push + Commit (Ctrl+Shift+S)';
+    $btnPush.title = 'Send your changes to Overleaf';
     $btnPull.disabled = false;
-    $btnPull.style.opacity = '';
-    $syncIndicator.textContent = '● Online';
-    $syncIndicator.className = 'indicator online';
+    setSync('Online', 'ok');
   }
 }
 
@@ -1185,47 +1175,80 @@ async function pollSyncStatus () {
   try {
     const status = await window.soil.syncStatus();
     if (!status.active) return;
-    // Don’t override the offline/online banner indicator while idle
     if (status.syncing) {
-      $syncIndicator.textContent = '● Syncing…';
-      $syncIndicator.className = 'indicator syncing';
+      setSync('Syncing…', 'busy');
     } else if (status.error) {
-      $syncIndicator.textContent = '● Error';
-      $syncIndicator.className = 'indicator error';
+      setSync('Sync failed', 'error');
+    } else if ($syncIndicator.dataset.state !== 'idle' && $syncIndicator.dataset.state !== 'busy') {
+      return;   // keep showing how the last push or pull went
     } else if (status.online === false) {
-      $syncIndicator.textContent = '● Offline';
-      $syncIndicator.className = 'indicator offline';
+      setSync('Offline');
     } else {
-      $syncIndicator.textContent = '● Online';
-      $syncIndicator.className = 'indicator online';
+      setSync('Online', 'ok');
     }
   } catch { /* ignore */ }
 }
 
 // ── File tree ────────────────────────────────────────────────
 
+const _closedDirs = new Set();
+
+function fileIcon (name) {
+  if (/\.(png|jpe?g|gif|eps|svg)$/i.test(name)) return 'image';
+  if (/\.bib$/i.test(name)) return 'book';
+  if (/\.tex$/i.test(name)) return 'file-text';
+  return 'file';
+}
+
 function populateFileTree (files) {
   projectFiles = files;
-  $fileTree.innerHTML = '';
-  $fileSelect.innerHTML = '';
 
-  files.forEach(f => {
-    // Sidebar list
-    const li = document.createElement('li');
-    li.textContent = f;
-    li.dataset.path = f;
-    li.classList.toggle('active', f === currentFile);
-    li.addEventListener('click', () => openFile(f));
-    $fileTree.appendChild(li);
+  const root = { dirs: new Map(), files: [] };
+  for (const file of files) {
+    const parts = file.split('/');
+    let node = root;
+    for (const dir of parts.slice(0, -1)) {
+      if (!node.dirs.has(dir)) node.dirs.set(dir, { dirs: new Map(), files: [] });
+      node = node.dirs.get(dir);
+    }
+    node.files.push(file);
+  }
 
-    if (NOT_TEXT.test(f)) { li.title = 'Images and PDFs can\'t be edited in Soil'; return; }
+  const rows = [];
+  const add = (label, iconName, depth, action) => {
+    const li = element('li', '', icon(iconName), element('span', '', label));
+    li.style.setProperty('--depth', depth);
+    asButton(li, action);
+    li.setAttribute('role', 'treeitem');
+    li.setAttribute('aria-level', depth + 1);
+    rows.push(li);
+    return li;
+  };
+  const walk = (node, depth, prefix) => {
+    for (const [name, child] of node.dirs) {
+      const dir  = prefix + name;
+      const open = !_closedDirs.has(dir);
+      const li = add(name, 'chevron-right', depth, () => {
+        if (!_closedDirs.delete(dir)) _closedDirs.add(dir);
+        populateFileTree(projectFiles);
+        $fileTree.querySelector(`[data-dir="${CSS.escape(dir)}"]`)?.focus();
+      });
+      li.classList.add('dir');
+      li.dataset.dir = dir;
+      li.setAttribute('aria-expanded', open);
+      if (open) walk(child, depth + 1, dir + '/');
+    }
+    for (const file of node.files) {
+      const li = add(file.split('/').pop(), fileIcon(file), depth, () => openFile(file));
+      li.dataset.path = file;
+      li.title = NOT_TEXT.test(file) ? `${file} (images and PDFs can't be edited in Soil)` : file;
+      li.classList.toggle('active', file === currentFile);
+    }
+  };
+  walk(root, 0, '');
+  $fileTree.replaceChildren(...rows);
 
-    // Dropdown
-    const opt = document.createElement('option');
-    opt.value = f;
-    opt.textContent = f;
-    $fileSelect.appendChild(opt);
-  });
+  $fileSelect.replaceChildren(...files.filter(f => !NOT_TEXT.test(f)).map(f => new Option(f, f)));
   $fileSelect.value = currentFile || '';
 }
 
@@ -1237,188 +1260,189 @@ async function refreshFileTree () {
 // ── Gutter (resize) ─────────────────────────────────────────
 
 function initGutter () {
-  const gutter   = document.getElementById('gutter');
-  const editorP  = document.getElementById('editor-pane');
-  const pdfP     = document.getElementById('pdf-pane');
-  let dragging   = false;
-  let startX     = 0;
-  let startEditorW = 0;
-
-  function getAvailableWidth () {
-    const container = document.getElementById('split-container');
-    const sidebar   = document.getElementById('sidebar');
-    const aiPanel   = document.getElementById('ai-panel');
-    let used = sidebar.getBoundingClientRect().width + gutter.offsetWidth;
-    if (aiPanel && !aiPanel.classList.contains('hidden')) {
-      used += aiPanel.getBoundingClientRect().width;
-    }
-    return container.getBoundingClientRect().width - used;
-  }
+  const gutter = document.getElementById('gutter');
+  const left   = document.getElementById('editor-column');
+  let drag = null;
 
   gutter.addEventListener('mousedown', (e) => {
-    dragging = true;
-    startX = e.clientX;
-    startEditorW = editorP.getBoundingClientRect().width;
+    const width = left.offsetWidth;
+    drag = { x: e.clientX, width, both: width + $pdfPane.offsetWidth };
     gutter.classList.add('dragging');
     document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
     e.preventDefault();
   });
 
   window.addEventListener('mousemove', (e) => {
-    if (!dragging) return;
-    const available = getAvailableWidth();
-    const delta = e.clientX - startX;
-    const newEditorW = Math.max(200, Math.min(available - 200, startEditorW + delta));
-    editorP.style.flex = `0 0 ${newEditorW}px`;
-    pdfP.style.flex    = `0 0 ${available - newEditorW}px`;
+    if (!drag) return;
+    const width = Math.max(220, Math.min(drag.both - 260, drag.width + e.clientX - drag.x));
+    // As proportions, so both panes follow when the window changes size
+    left.style.flex     = `${width} 1 0`;
+    $pdfPane.style.flex = `${drag.both - width} 1 0`;
   });
 
   window.addEventListener('mouseup', () => {
-    if (!dragging) return;
-    dragging = false;
+    if (!drag) return;
+    drag = null;
     gutter.classList.remove('dragging');
     document.body.style.cursor = '';
-    document.body.style.userSelect = '';
   });
 
-  // Double-click gutter → reset to 50/50
-  gutter.addEventListener('dblclick', () => {
-    editorP.style.flex = '1';
-    pdfP.style.flex    = '1';
-  });
+  gutter.addEventListener('dblclick', () => { left.style.flex = $pdfPane.style.flex = ''; });
 }
 
 // ── Log panel toggle ─────────────────────────────────────────
 
-function initLogToggle () {
-  // Chevron toggles collapse
-  document.getElementById('log-toggle').addEventListener('click', (e) => {
-    e.stopPropagation();
-    $logPanel.classList.toggle('collapsed');
-    document.getElementById('log-toggle').textContent =
-      $logPanel.classList.contains('collapsed') ? '▸' : '▾';
-  });
+function setLogOpen (open) {
+  $logPanel.classList.toggle('collapsed', !open);
+  document.getElementById('log-toggle').setAttribute('aria-expanded', open);
+}
 
-  // Tab switching
+function initLogToggle () {
+  document.getElementById('log-toggle').addEventListener('click', () => setLogOpen($logPanel.classList.contains('collapsed')));
+
   for (const tab of $logTabs) {
-    tab.addEventListener('click', (e) => {
-      e.stopPropagation();
+    tab.addEventListener('click', () => {
       switchLogTab(tab.dataset.tab);
-      // Expand panel if collapsed
-      if ($logPanel.classList.contains('collapsed')) {
-        $logPanel.classList.remove('collapsed');
-        document.getElementById('log-toggle').textContent = '▾';
-      }
+      setLogOpen(true);
     });
   }
 
-  // Drag-resize from top edge of log panel
-  let dragging = false;
-  let startY = 0;
-  let startH = 0;
-  const $resizeHandle = document.getElementById('log-resize-handle');
-
-  $resizeHandle.addEventListener('mousedown', (e) => {
+  // Drag the top edge to resize
+  const $handle = document.getElementById('log-resize-handle');
+  let drag = null;
+  $handle.addEventListener('mousedown', (e) => {
     e.preventDefault();
-    dragging = true;
-    startY = e.clientY;
-    startH = $logPanel.offsetHeight;
+    drag = { y: e.clientY, height: $logPanel.offsetHeight };
     document.body.style.cursor = 'row-resize';
-    document.body.style.userSelect = 'none';
   });
-
   window.addEventListener('mousemove', (e) => {
-    if (!dragging) return;
-    const delta = startY - e.clientY;
-    const newH = Math.max(60, Math.min(startH + delta, window.innerHeight * 0.6));
-    $logPanel.style.height = newH + 'px';
-    $logPanel.classList.remove('collapsed');
-    document.getElementById('log-toggle').textContent = '▾';
+    if (!drag) return;
+    const height = Math.max(80, Math.min(drag.height + drag.y - e.clientY, window.innerHeight * 0.6));
+    $logPanel.style.setProperty('--log-height', height + 'px');
   });
-
   window.addEventListener('mouseup', () => {
-    if (!dragging) return;
-    dragging = false;
+    if (!drag) return;
+    drag = null;
     document.body.style.cursor = '';
-    document.body.style.userSelect = '';
   });
+  $handle.addEventListener('dblclick', () => $logPanel.style.removeProperty('--log-height'));
+}
 
-  // Double-click resize handle → reset to default height
-  $resizeHandle.addEventListener('dblclick', () => {
-    $logPanel.style.height = '';
-    $logPanel.classList.remove('collapsed');
-    document.getElementById('log-toggle').textContent = '▾';
+// ── Dialogs ──────────────────────────────────────────────────
+
+/** Keyboard focus moves into an open dialog and back out; Escape cancels it */
+function initDialogs () {
+  const overlays = [...document.querySelectorAll('.modal-overlay')];
+  const open = new Map();   // dialog → what had the focus before it
+  const refresh = () => {
+    for (const el of overlays) {
+      const visible = !el.classList.contains('hidden');
+      if (visible && !open.has(el)) {
+        open.set(el, document.activeElement);
+        (document.getElementById(el.dataset.focus) || el.querySelector('.modal-box')).focus();
+      }
+    }
+    $welcome.inert = $editor.inert = overlays.some(el => !el.classList.contains('hidden'));
+    for (const [el, before] of open) {
+      if (!el.classList.contains('hidden')) continue;
+      open.delete(el);
+      if (document.activeElement === document.body) before?.focus();
+    }
+  };
+  const observer = new MutationObserver(refresh);
+  overlays.forEach(el => observer.observe(el, { attributeFilter: ['class'] }));
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || document.querySelector('select:open')) return;
+    const top = overlays.filter(el => !el.classList.contains('hidden')).pop();
+    if (top) document.getElementById(top.dataset.cancel).click();
   });
+  for (const [field, button] of [['git-url', 'btn-clone-go'], ['git-token-input', 'btn-token-save'], ['settings-token-input', 'btn-settings-token-edit-save']]) {
+    document.getElementById(field).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById(button).click();
+    });
+  }
 }
 
 // ── Event wiring ─────────────────────────────────────────────
 
-/** Check if user is logged in to Overleaf (multiple signals for robustness) */
 function isOverleafLoggedIn () {
-  return _loggedIn || allProjects.length > 0 || $btnOverleafLogin.textContent.includes('\u2713');
+  return _loggedIn || allProjects.length > 0;
 }
 
-/** Hide all welcome dialogs */
-function hideAllDialogs () {
+/** Show who is signed in to Overleaf (null: nobody) */
+function setAccount (name) {
+  _loggedIn = name !== null;
+  $loginLabel.textContent = name ?? 'Sign in to Overleaf';
+  $btnOverleafLogin.title = name === null ? '' : 'Show your Overleaf projects';
+  $userEmail.textContent  = name ?? '';
+  $userIndicator.classList.toggle('hidden', name === null);
+  if (name === null) allProjects = [];
+  updateHome();
+}
+
+/** Home lists recent and Overleaf projects, or offers a way to start if there are none */
+function updateHome () {
+  $projectBrowser.classList.toggle('hidden', !isOverleafLoggedIn());
+  $homeSheet.classList.toggle('empty', !isOverleafLoggedIn() && $recentProjects.classList.contains('hidden'));
+}
+
+function closeHomeDialogs () {
   $loginDialog.classList.add('hidden');
   $cloneDialog.classList.add('hidden');
-  $projectBrowser.classList.add('hidden');
   $loginStatus.textContent = '';
   $cloneStatus.textContent = '';
-  $projectStatus.textContent = '';
+}
+
+function showOverleafProjects () {
+  closeHomeDialogs();
+  updateHome();
+  loadOverleafProjects();
+}
+
+/** Overleaf projects when signed in, otherwise the sign-in dialog */
+function goToOverleaf () {
+  closeHomeDialogs();
+  if (isOverleafLoggedIn()) showOverleafProjects();
+  else $loginDialog.classList.remove('hidden');
+}
+
+async function signOut () {
+  await window.soil.overleafLogout();
+  setAccount(null);
+  appendLog('Signed out of Overleaf');
 }
 
 // ── Recent projects ──────────────────────────────────────────
 
 async function loadRecentProjects () {
-  const recents = await window.soil.getRecentProjects();
-  if (!recents || recents.length === 0) {
-    $recentProjects.classList.add('hidden');
-    return;
-  }
-  $recentProjects.classList.remove('hidden');
-  renderRecentList(recents);
+  renderRecentList(await window.soil.getRecentProjects() || []);
 }
 
 function renderRecentList (recents) {
-  $recentList.innerHTML = '';
-  for (const r of recents) {
-    const item = document.createElement('div');
-    item.className = 'recent-item';
-    item.title = r.dir;
-    item.addEventListener('click', () => openRecentProject(r.dir));
-
-    const name = document.createElement('span');
-    name.className = 'recent-item-name';
-    name.textContent = r.name;
-
-    const pathEl = document.createElement('span');
-    pathEl.className = 'recent-item-path';
-    pathEl.textContent = r.dir;
-
-    const removeBtn = document.createElement('button');
-    removeBtn.className = 'recent-item-remove';
-    removeBtn.textContent = '×';
-    removeBtn.title = 'Remove from recent';
-    removeBtn.addEventListener('click', async (e) => {
+  $recentList.replaceChildren(...recents.map((r) => {
+    const remove = element('button', 'icon-btn reveal', icon('x'));
+    remove.title = 'Remove from this list';
+    remove.setAttribute('aria-label', `Remove ${r.name} from this list`);
+    remove.addEventListener('click', async (e) => {
       e.stopPropagation();
       const result = await window.soil.removeRecentProject(r.dir);
-      if (result.ok) renderRecentList(result.recents);
-      if (!result.recents || result.recents.length === 0) $recentProjects.classList.add('hidden');
+      if (result.ok) renderRecentList(result.recents || []);
     });
-
-    item.appendChild(name);
-    item.appendChild(pathEl);
-    item.appendChild(removeBtn);
-    $recentList.appendChild(item);
-  }
+    const row = element('div', 'list-row',
+      element('div', 'list-row-main', element('div', 'list-row-title', r.name), element('div', 'list-row-meta', r.dir)), remove);
+    row.title = r.dir;
+    asButton(row, () => openRecentProject(r.dir));
+    return row;
+  }));
+  $recentProjects.classList.toggle('hidden', recents.length === 0);
+  updateHome();
 }
 
 async function openRecentProject (dir) {
   const result = await window.soil.openProjectDir(dir);
   if (!result.ok) {
-    appendLog(`Could not open project: ${result.error}`, 'warn');
+    notify(`Could not open the project: ${result.error}`, 'warn');
     // Refresh recents (stale entry removed on the backend)
     loadRecentProjects();
   }
@@ -1504,7 +1528,6 @@ async function handleAIClick () {
         _ollamaRunning = true;
         await ollamaLoadModels();
         openAIPanel();
-        $btnAI.classList.add('ai-active');
         appendLog('Ollama started automatically');
         return;
       }
@@ -1524,13 +1547,13 @@ async function handleAIClick () {
 
 function openAIPanel () {
   $aiPanel.classList.remove('hidden');
-  $btnAI.classList.add('ai-active');
+  $btnAI.classList.add('on');
   $aiInput.focus();
 }
 
 function closeAIPanel () {
   $aiPanel.classList.add('hidden');
-  $btnAI.classList.remove('ai-active');
+  $btnAI.classList.remove('on');
 }
 
 function toggleAIPanel () {
@@ -1552,11 +1575,6 @@ function getEditorContext () {
   if (monacoEditor) {
     context.source = monacoEditor.getValue();
     context.fileName = currentFile || 'unknown.tex';
-  }
-  // Grab the last error from the compile indicator if available
-  const compileText = $compileInd.textContent;
-  if (compileText && compileText.includes('error')) {
-    context.compileStatus = compileText;
   }
   // Grab last error log lines
   const logLines = $logContent.querySelectorAll('.log-line.error, .log-line.warn');
@@ -1628,7 +1646,7 @@ async function sendAIMessage () {
 
   const model = $aiModelSelect.value;
   if (!model) {
-    addAIMessage('error', 'No model selected. Install a model in Ollama first (e.g. `ollama pull llama3`).');
+    addAIMessage('error', 'No model selected. Install one first, for example with: ollama pull llama3.2');
     return;
   }
 
@@ -1763,7 +1781,6 @@ function wireAIEvents () {
       _ollamaRunning = true;
       await ollamaLoadModels();
       openAIPanel();
-      $btnAI.classList.add('ai-active');
       appendLog('Ollama connected');
     } else {
       $ollamaInstallDialog.classList.remove('hidden');
@@ -1780,7 +1797,6 @@ function wireAIEvents () {
       _ollamaRunning = true;
       await ollamaLoadModels();
       openAIPanel();
-      $btnAI.classList.add('ai-active');
       appendLog('Ollama connected — will auto-start on future launches');
     } else {
       $ollamaInstallDialog.classList.remove('hidden');
@@ -1812,16 +1828,15 @@ function wireAIEvents () {
 
 // ── Settings dialog helpers ──────────────────────────────────
 
+function showSavedToken ({ hasToken, masked }) {
+  $settingsTokenDisplay.textContent = hasToken ? masked : 'No token saved';
+  $settingsTokenDisplay.classList.toggle('mono', hasToken);
+  $btnSettingsTokenDelete.classList.toggle('hidden', !hasToken);
+  $btnSettingsTokenChange.textContent = hasToken ? 'Change' : 'Add';
+}
+
 async function openSettingsDialog () {
-  // Fetch current token state
-  const tokenInfo = await window.soil.getGitToken();
-  if (tokenInfo.hasToken) {
-    $settingsTokenDisplay.textContent = tokenInfo.masked;
-    $btnSettingsTokenDelete.classList.remove('hidden');
-  } else {
-    $settingsTokenDisplay.textContent = 'No token saved';
-    $btnSettingsTokenDelete.classList.add('hidden');
-  }
+  showSavedToken(await window.soil.getGitToken());
   $settingsTokenEdit.classList.add('hidden');
   $settingsTokenRow.classList.remove('hidden');
   $settingsTokenInput.value = '';
@@ -1831,12 +1846,10 @@ async function openSettingsDialog () {
   _ollamaPrefs = await window.soil.ollamaGetPrefs();
   $settingsAiStartup.value = _ollamaPrefs.autoStart || 'ask';
   if (_ollamaRunning) {
-    $settingsOllamaStatus.textContent = '● Connected';
-    $settingsOllamaStatus.style.color = 'var(--success)';
+    setStatus($settingsOllamaStatus, 'Connected', 'ok');
     await ollamaLoadModels();
   } else {
-    $settingsOllamaStatus.textContent = '○ Not running';
-    $settingsOllamaStatus.style.color = 'var(--t3)';
+    setStatus($settingsOllamaStatus, 'Not running');
     populateModelSelects();
   }
 
@@ -1849,69 +1862,38 @@ function closeSettingsDialog () {
 
 function wireEvents () {
   // ── Welcome screen buttons ──
-  $btnOverleafLogin.addEventListener('click', () => {
-    hideAllDialogs();
-    if (isOverleafLoggedIn()) {
-      // Already logged in — show project browser directly
-      $projectBrowser.classList.remove('hidden');
-      loadOverleafProjects();
-    } else {
-      $loginDialog.classList.remove('hidden');
-    }
-  });
+  $btnOverleafLogin.addEventListener('click', goToOverleaf);
+  document.getElementById('btn-empty-login').addEventListener('click', goToOverleaf);
+  document.getElementById('btn-empty-open').addEventListener('click', () => window.soil.openProject());
 
   $btnClone.addEventListener('click', () => {
-    hideAllDialogs();
+    closeHomeDialogs();
     $cloneDialog.classList.remove('hidden');
-    $gitUrl.focus();
   });
+
+  document.querySelectorAll('.js-menu').forEach(btn => btn.addEventListener('click', () => {
+    const { left, bottom } = btn.getBoundingClientRect();
+    window.soil.showMenu(left, bottom);
+  }));
 
   $btnOpen.addEventListener('click', () => window.soil.openProject());
 
   // ── Back to projects ──
   $btnBackProjects.addEventListener('click', () => {
     showScreen('welcome');
-    // If logged in, auto-show project browser
-    if (isOverleafLoggedIn()) {
-      hideAllDialogs();
-      $projectBrowser.classList.remove('hidden');
-      loadOverleafProjects();
-    }
+    loadRecentProjects();
+    if (isOverleafLoggedIn()) showOverleafProjects();
   });
 
   // ── Login dialog ──
-  $btnLoginCancel.addEventListener('click', () => {
-    $loginDialog.classList.add('hidden');
-    $loginStatus.textContent = '';
-    // If already logged in, restore project browser
-    if (isOverleafLoggedIn()) {
-      $projectBrowser.classList.remove('hidden');
-    }
-  });
+  $btnLoginCancel.addEventListener('click', closeHomeDialogs);
 
   $btnLoginGo.addEventListener('click', doOverleafLogin);
 
   // ── Project browser ──
   $btnRefreshProjects.addEventListener('click', loadOverleafProjects);
-  $btnLogout.addEventListener('click', async () => {
-    await window.soil.overleafLogout();
-    hideAllDialogs();
-    _loggedIn = false;
-    $btnOverleafLogin.textContent = 'Sign in to Overleaf';
-    $userIndicator.classList.add('hidden');
-    allProjects = [];
-    appendLog('Signed out of Overleaf');
-  });
-
-  // Editor toolbar logout
-  $btnEditorLogout.addEventListener('click', async () => {
-    await window.soil.overleafLogout();
-    _loggedIn = false;
-    $btnOverleafLogin.textContent = 'Sign in to Overleaf';
-    $userIndicator.classList.add('hidden');
-    allProjects = [];
-    appendLog('Signed out of Overleaf');
-  });
+  $btnLogout.addEventListener('click', signOut);
+  $btnEditorLogout.addEventListener('click', signOut);
   $projectSearch.addEventListener('input', () => renderProjectList(allProjects));
 
   // ── Clone dialog ──
@@ -1957,6 +1939,7 @@ function wireEvents () {
 
   // ── Settings dialog ──
   $btnSettings.addEventListener('click', openSettingsDialog);
+  document.getElementById('btn-settings-editor').addEventListener('click', openSettingsDialog);
   $btnSettingsClose.addEventListener('click', closeSettingsDialog);
   // Close settings when clicking overlay backdrop
   $settingsDialog.addEventListener('click', (e) => {
@@ -1988,9 +1971,7 @@ function wireEvents () {
       $settingsTokenStatus.className = 'status-msg success';
       $settingsTokenInput.value = '';
       // Refresh display
-      const info = await window.soil.getGitToken();
-      $settingsTokenDisplay.textContent = info.hasToken ? info.masked : 'No token saved';
-      $btnSettingsTokenDelete.classList.toggle('hidden', !info.hasToken);
+      showSavedToken(await window.soil.getGitToken());
       $settingsTokenEdit.classList.add('hidden');
       $settingsTokenRow.classList.remove('hidden');
       setTimeout(() => { $settingsTokenStatus.textContent = ''; }, 2000);
@@ -2003,8 +1984,7 @@ function wireEvents () {
   // Token: Delete
   $btnSettingsTokenDelete.addEventListener('click', async () => {
     await window.soil.clearGitToken();
-    $settingsTokenDisplay.textContent = 'No token saved';
-    $btnSettingsTokenDelete.classList.add('hidden');
+    showSavedToken({ hasToken: false });
     $settingsTokenStatus.textContent = 'Token deleted';
     $settingsTokenStatus.className = 'status-msg';
     setTimeout(() => { $settingsTokenStatus.textContent = ''; }, 2000);
@@ -2034,12 +2014,8 @@ function wireEvents () {
     $gitTokenDialog.classList.add('hidden');
     $gitTokenInput.value = '';
     $gitTokenStatus.textContent = '';
-    // If logged in, still show project browser (they can add token later)
-    if (_loggedIn) {
-      hideAllDialogs();
-      $projectBrowser.classList.remove('hidden');
-      loadOverleafProjects();
-    }
+    // The token can also be added later
+    if (_loggedIn && $welcome.classList.contains('active')) showOverleafProjects();
   });
 
   $btnTokenSettings.addEventListener('click', () => {
@@ -2059,17 +2035,12 @@ function wireEvents () {
     const result = await window.soil.setGitToken(token);
     $btnTokenSave.disabled = false;
     if (result.ok) {
-      $gitTokenStatus.textContent = $editor.classList.contains('active') ? 'Token saved! You can sync again now.' : 'Token saved! Opening projects…';
+      $gitTokenStatus.textContent = $editor.classList.contains('active') ? 'Token saved. You can sync again now.' : 'Token saved.';
       $gitTokenStatus.className = 'status-msg success';
       $gitTokenInput.value = '';
       setTimeout(() => {
         $gitTokenDialog.classList.add('hidden');
-        // If logged in, open project browser automatically
-        if (_loggedIn) {
-          hideAllDialogs();
-          $projectBrowser.classList.remove('hidden');
-          loadOverleafProjects();
-        }
+        if (_loggedIn && $welcome.classList.contains('active')) showOverleafProjects();
       }, 800);
     } else {
       $gitTokenStatus.textContent = result.error || 'Failed to save token';
@@ -2079,10 +2050,9 @@ function wireEvents () {
 
   // Listen for token request from main process
   window.soil.onRequestGitToken(() => {
-    $gitTokenDialog.classList.remove('hidden');
     $gitTokenInput.value = '';
     $gitTokenStatus.textContent = '';
-    $gitTokenInput.focus();
+    $gitTokenDialog.classList.remove('hidden');
   });
 
   // ── Back-online sync dialog ──
@@ -2110,7 +2080,7 @@ function wireEvents () {
   // ── Conflict dialog ──
   document.getElementById('btn-conflict-close').addEventListener('click', () => {
     document.getElementById('conflict-dialog').classList.add('hidden');
-    monacoEditor.focus();
+    setTimeout(() => monacoEditor.focus());   // once the page behind it is usable again
   });
 
   // ── New-file dialog ──
@@ -2135,24 +2105,24 @@ function wireEvents () {
   });
 
   // ── PDF controls ──
-  document.getElementById('pdf-prev').addEventListener('click', () => {
-    if (pdfDoc && pdfPage > 1) { pdfPage--; renderPdfPage(); }
-  });
-  document.getElementById('pdf-next').addEventListener('click', () => {
-    if (pdfDoc && pdfPage < pdfDoc.numPages) { pdfPage++; renderPdfPage(); }
-  });
-  document.getElementById('pdf-zoom-in').addEventListener('click', () => {
-    pdfZoom = Math.min(3, pdfZoom + 0.2); renderPdfPage();
-  });
-  document.getElementById('pdf-zoom-out').addEventListener('click', () => {
-    pdfZoom = Math.max(0.4, pdfZoom - 0.2); renderPdfPage();
-  });
+  document.getElementById('pdf-prev').addEventListener('click', () => turnPdfPage(-1));
+  document.getElementById('pdf-next').addEventListener('click', () => turnPdfPage(1));
+  document.getElementById('pdf-zoom-in').addEventListener('click', () => zoomPdf(0.1));
+  document.getElementById('pdf-zoom-out').addEventListener('click', () => zoomPdf(-0.1));
+  $pdfZoomLevel.addEventListener('click', () => { pdfZoom = null; renderPdfPage(); });
 
   // ── IPC from main process ──
   window.soil.onProjectOpened(async (data) => {
     showScreen('editor');
     if (data.dir !== projectDir) clearPdf();
+    if (data.dir !== projectDir) {
+      _closedDirs.clear();
+      setStatus($compileInd, '');
+      _hadErrors = false;
+    }
     projectDir = data.dir;
+    $projectName.textContent = $projectName.title = data.dir.split(/[\\/]/).filter(Boolean).pop();
+    document.getElementById('toolbar').classList.toggle('local', !data.gitEnabled);
     populateFileTree(data.files);
     _gitEnabled = data.gitEnabled;
     appendLog('Project loaded: ' + data.dir);
@@ -2164,8 +2134,7 @@ function wireEvents () {
         if (!net.online) {
           setOfflineUI(true);
         } else {
-          $syncIndicator.textContent = '● Online';
-          $syncIndicator.className = 'indicator online';
+          setSync('Online', 'ok');
           // Check for unpushed commits from a previous offline session
           const info = await window.soil.hasUnpushed();
           if (info.unpushed && info.count > 0) {
@@ -2174,12 +2143,10 @@ function wireEvents () {
           }
         }
       } catch {
-        $syncIndicator.textContent = '● Online';
-        $syncIndicator.className = 'indicator online';
+        setSync('Online', 'ok');
       }
     } else {
-      $syncIndicator.textContent = '● No Git';
-      $syncIndicator.className = 'indicator offline';
+      setSync('Local folder');
     }
     // Auto-open main.tex, else the first .tex, else any other text file
     const first = data.files.includes('main.tex') ? 'main.tex'
@@ -2216,21 +2183,14 @@ function wireEvents () {
   });
   window.soil.onMenuClone(() => {
     showScreen('welcome');
-    hideAllDialogs();
-    $cloneDialog.classList.remove('hidden');
+    $btnClone.click();
   });
   window.soil.onMenuCompile(() => doCompile());
   window.soil.onMenuSync(() => doPushCommit());
   window.soil.onMenuPull(() => doPull());
   window.soil.onMenuOverleafLogin(() => {
     showScreen('welcome');
-    hideAllDialogs();
-    if (isOverleafLoggedIn()) {
-      $projectBrowser.classList.remove('hidden');
-      loadOverleafProjects();
-    } else {
-      $loginDialog.classList.remove('hidden');
-    }
+    goToOverleaf();
   });
 
   // ── Settings AI listeners ──
@@ -2264,28 +2224,18 @@ async function doOverleafLogin () {
   if (result.ok) {
     $loginStatus.textContent = '';
     $loginDialog.classList.add('hidden');
-    _loggedIn = true;
     const label = result.displayName || result.email || 'Overleaf';
-    $btnOverleafLogin.textContent = '✓ Signed in';
-    $userIndicator.classList.remove('hidden');
-    $userEmail.textContent = label;
+    setAccount(label);
     appendLog(`Signed in to Overleaf as ${label}`);
 
-    // Check if user already has a Git token before opening projects
+    // Syncing needs a Git token, so ask for it right away
     const tokenInfo = await window.soil.getGitToken();
     if (!tokenInfo.hasToken) {
-      // Prompt for Git token right after login
-      hideAllDialogs();
-      $gitTokenDialog.classList.remove('hidden');
       $gitTokenInput.value = '';
-      $gitTokenStatus.textContent = 'To sync with Overleaf, Soil needs your Git authentication token.';
-      $gitTokenStatus.className = 'status-msg';
-      $gitTokenInput.focus();
+      $gitTokenStatus.textContent = '';
+      $gitTokenDialog.classList.remove('hidden');
     } else {
-      // Already have a token — go straight to project browser
-      hideAllDialogs();
-      $projectBrowser.classList.remove('hidden');
-      loadOverleafProjects();
+      showOverleafProjects();
     }
   } else {
     $loginStatus.textContent = result.error || 'Login failed';
@@ -2296,7 +2246,7 @@ async function doOverleafLogin () {
 // ── Overleaf project browser ─────────────────────────────────
 
 async function loadOverleafProjects () {
-  $projectList.innerHTML = '<p class="project-list-empty">Loading projects…</p>';
+  if (!allProjects.length) $projectList.replaceChildren(element('p', 'list-empty', 'Loading projects…'));
   $projectStatus.textContent = '';
 
   // Fetch local project map in parallel with Overleaf projects
@@ -2307,8 +2257,8 @@ async function loadOverleafProjects () {
   _localProjectMap = localMap || {};
 
   if (!result.ok) {
-    $projectList.innerHTML = '<p class="project-list-empty">Failed to load projects</p>';
-    $projectStatus.textContent = result.error || 'Error';
+    $projectList.replaceChildren();
+    $projectStatus.textContent = 'Could not load your projects: ' + (result.error || 'unknown error');
     $projectStatus.className = 'status-msg error';
     return;
   }
@@ -2331,76 +2281,34 @@ function renderProjectList (projects) {
     ? projects.filter(p => p.name.toLowerCase().includes(query))
     : projects;
 
-  $projectList.innerHTML = '';
-
   if (filtered.length === 0) {
-    $projectList.innerHTML = '<p class="project-list-empty">No projects found</p>';
+    $projectList.replaceChildren(element('p', 'list-empty', query ? 'No project has that name.' : 'No projects on this account yet.'));
     return;
   }
 
-  for (const p of filtered) {
-    const item = document.createElement('div');
-    item.className = 'project-item';
-
-    const info = document.createElement('div');
-    info.className = 'project-item-info';
-
-    const nameRow = document.createElement('div');
-    nameRow.className = 'project-item-name';
-    nameRow.textContent = p.name;
-
-    // Check if project is cloned locally
+  $projectList.replaceChildren(...filtered.map((p) => {
     const localDir = _localProjectMap[p.id];
+    const meta = [];
+    if (p.lastUpdated) meta.push(new Date(p.lastUpdated).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }));
+    if (p.ownerName) meta.push(p.ownerName);
+    if (localDir) meta.push('On this computer');
+
+    const button = (label, action) => {
+      const btn = element('button', 'btn', label);
+      btn.addEventListener('click', action);
+      return btn;
+    };
+    const row = element('div', 'list-row',
+      element('div', 'list-row-main', element('div', 'list-row-title', p.name), element('div', 'list-row-meta', meta.join(' · '))));
     if (localDir) {
-      const badge = document.createElement('span');
-      badge.className = 'project-local-badge';
-      badge.textContent = '● local';
-      nameRow.appendChild(badge);
-    }
-    info.appendChild(nameRow);
-
-    const meta = document.createElement('div');
-    meta.className = 'project-item-meta';
-    const parts = [];
-    if (p.lastUpdated) {
-      const d = new Date(p.lastUpdated);
-      parts.push(d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }));
-    }
-    if (p.ownerName) parts.push(p.ownerName);
-    meta.textContent = parts.join(' · ') || 'No date';
-    info.appendChild(meta);
-
-    const actions = document.createElement('div');
-    actions.className = 'project-item-actions';
-
-    if (localDir) {
-      // Project already cloned — show Open local + Re-clone
-      const openBtn = document.createElement('button');
-      openBtn.className = 'btn small local';
-      openBtn.textContent = 'Open local';
-      openBtn.addEventListener('click', () => {
-        window.soil.openProjectDir(localDir);
-      });
-
-      const recloneBtn = document.createElement('button');
-      recloneBtn.className = 'btn small';
-      recloneBtn.textContent = 'Re-clone';
-      recloneBtn.addEventListener('click', () => cloneFromBrowser(p));
-
-      actions.appendChild(openBtn);
-      actions.appendChild(recloneBtn);
+      const again = button('Clone again', () => cloneFromBrowser(p));
+      again.classList.add('quiet', 'reveal');
+      row.append(again, button('Open', () => window.soil.openProjectDir(localDir)));
     } else {
-      const btn = document.createElement('button');
-      btn.className = 'btn small primary';
-      btn.textContent = 'Clone';
-      btn.addEventListener('click', () => cloneFromBrowser(p));
-      actions.appendChild(btn);
+      row.append(button('Clone', () => cloneFromBrowser(p)));
     }
-
-    item.appendChild(info);
-    item.appendChild(actions);
-    $projectList.appendChild(item);
-  }
+    return row;
+  }));
 }
 
 async function cloneFromBrowser (project) {
@@ -2428,7 +2336,7 @@ function wireSetup () {
     $setupOverlay.classList.remove('hidden');
     $btnRetrySetup.classList.add('hidden');
     $btnSkipSetup.classList.add('hidden');
-    $setupMessage.style.color = '';
+    $setupMessage.classList.remove('error');
   });
 
   window.soil.onSetupProgress((data) => {
@@ -2445,7 +2353,7 @@ function wireSetup () {
 
   window.soil.onSetupError((data) => {
     $setupMessage.textContent = `Setup failed: ${data.error}`;
-    $setupMessage.style.color = 'var(--error)';
+    $setupMessage.classList.add('error');
     $btnRetrySetup.classList.remove('hidden');
     $btnSkipSetup.classList.remove('hidden');
   });
@@ -2458,7 +2366,7 @@ function wireSetup () {
 
   $btnRetrySetup.addEventListener('click', async () => {
     $btnRetrySetup.classList.add('hidden');
-    $setupMessage.style.color = '';
+    $setupMessage.classList.remove('error');
     $setupMessage.textContent = 'Retrying…';
     $setupBar.style.width = '0%';
     await window.soil.retrySetup();
@@ -2474,6 +2382,7 @@ function wireSetup () {
   wireEvents();
   initGutter();
   initLogToggle();
+  initDialogs();
   await Promise.all([initMonaco(), initPdfJs()]);
   appendLog('Soil is ready');
 
@@ -2486,14 +2395,8 @@ function wireSetup () {
     const session = await window.soil.overleafCheckSession();
     if (session.loggedIn) {
       const label = session.displayName || session.email || 'Overleaf user';
-      _loggedIn = true;
-      $btnOverleafLogin.textContent = `✓ ${label}`;
-      $userIndicator.classList.remove('hidden');
-      $userEmail.textContent = label;
+      setAccount(label);
       appendLog(`Session restored — signed in as ${label}`);
-      // Auto-open project browser
-      hideAllDialogs();
-      $projectBrowser.classList.remove('hidden');
       loadOverleafProjects();
     }
   } catch { /* offline or first run */ }
@@ -2506,7 +2409,6 @@ function wireSetup () {
     _ollamaPrefs = await window.soil.ollamaGetPrefs();
     const running = await ollamaDetect();
     if (running) {
-      $btnAI.classList.add('ai-active');
       appendLog(`Ollama detected — ${_ollamaModels.length} model(s) available`);
     } else if (_ollamaPrefs.autoStart === 'always' && !_ollamaPrefs.neverAsk) {
       // Try to auto-start
@@ -2514,7 +2416,6 @@ function wireSetup () {
       if (startResult.ok) {
         _ollamaRunning = true;
         await ollamaLoadModels();
-        $btnAI.classList.add('ai-active');
         appendLog('Ollama auto-started');
       }
     }

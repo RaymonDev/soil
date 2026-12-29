@@ -15,417 +15,425 @@
 </head>
 <body>
 
-  <!-- ── Setup overlay ──────────────────────────────────────── -->
-  <div id="setup-overlay" class="hidden">
-    <div class="setup-card">
-      <div class="setup-icon"><img src="mole_front.png" alt="Soil" width="48" height="48" /></div>
-      <h1 class="setup-title">Soil</h1>
-      <p class="setup-sub">Setting up your environment — this only happens once.</p>
-      <div class="progress-track">
-        <div id="setup-progress-bar" class="progress-fill"></div>
-      </div>
-      <p id="setup-message" class="setup-status">Preparing…</p>
-      <button id="btn-retry-setup" class="btn primary hidden" style="margin-top:12px">Retry</button>
-      <button id="btn-skip-setup" class="btn hidden" style="margin-top:8px">Continue without it</button>
-    </div>
-  </div>
+  <!-- Icons: Lucide (ISC License), https://lucide.dev -->
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 5h16" /><path d="M4 12h16" /><path d="M4 19h16" /></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2" /><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" /></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12" /><path d="m17 8-5-5-5 5" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></symbol>
+    <symbol id="i-sign-out" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" /></symbol>
+    <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></symbol>
+    <symbol id="i-error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></symbol>
+    <symbol id="i-git" viewBox="0 0 24 24"><path d="M15 6a9 9 0 0 0-9 9V3" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+    <symbol id="i-sheet" viewBox="0 0 24 24"><path d="M15 8a1 1 0 0 1-1-1V2a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8z" /><path d="M20 8v12a2 2 0 0 1-2 2h-4.182" /><path d="m3.305 19.53.923-.382" /><path d="M4 10.592V4a2 2 0 0 1 2-2h8" /><path d="m4.228 16.852-.924-.383" /><path d="m5.852 15.228-.383-.923" /><path d="m5.852 20.772-.383.924" /><path d="m8.148 15.228.383-.923" /><path d="m8.53 21.696-.382-.924" /><path d="m9.773 16.852.922-.383" /><path d="m9.773 19.148.922.383" /><circle cx="7" cy="18" r="3" /></symbol>
+    <symbol id="i-diagram" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><circle cx="10" cy="12" r="2" /><path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22" /></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><path d="M17.925 20.056a6 6 0 0 0-11.851.001" /><circle cx="12" cy="11" r="4" /><circle cx="12" cy="12" r="10" /></symbol>
+  </svg>
 
-  <!-- ── Welcome screen (split layout) ─────────────────────── -->
+  <!-- ── Home ───────────────────────────────────────────────── -->
   <div id="welcome-screen" class="screen active">
-
-    <!-- Left: hero branding -->
-    <div class="welcome-hero">
-      <div class="hero-orbs" aria-hidden="true">
-        <div class="orb orb-1"></div>
-        <div class="orb orb-2"></div>
-        <div class="orb orb-3"></div>
-      </div>
-      <div class="hero-content">
-        <div class="hero-title-row">
-          <h1 class="hero-title">Soil</h1>
-          <img src="mole_front.png" alt="Soil" class="hero-logo" />
-        </div>
-        <span class="hero-badge">LaTeX Editor</span>
-        <p class="hero-desc">Write, compile, and sync your<br>LaTeX documents — entirely offline.</p>
-      </div>
-      <!-- Theme toggle (bottom-right) -->
-      <div class="theme-toggle" id="theme-toggle">
-        <button class="theme-btn" data-theme="light" title="Light">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        </button>
-        <button class="theme-btn" data-theme="dark" title="Dark">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        </button>
-        <button class="theme-btn" data-theme="system" title="System">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-        </button>
-      </div>
-      <!-- Settings toggle (bottom-left) -->
-      <div class="hero-settings" id="hero-settings">
-        <button id="btn-settings" class="theme-btn" title="Settings">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-      </div>
-    </div>
-
-    <!-- Right: action panel -->
-    <div class="welcome-panel">
-      <div class="panel-scroll">
-        <p class="panel-label">Get started</p>
-
-        <div class="welcome-actions">
-          <button id="btn-overleaf-login" class="btn primary action-card">Sign in to Overleaf</button>
-          <button id="btn-clone" class="btn action-card">Clone via Git URL</button>
-          <button id="btn-open"  class="btn action-card">Open Local Project</button>
-        </div>
-
-        <!-- Recent projects -->
-        <div id="recent-projects" class="hidden">
-          <p class="panel-label" style="margin-top:24px">Recent projects</p>
-          <div id="recent-list" class="recent-list"></div>
-        </div>
-
-        <!-- Login dialog -->
-        <div id="login-dialog" class="dialog-panel hidden">
-          <h3>Sign in to Overleaf</h3>
-          <p class="dialog-desc">
-            A secure Overleaf window will open.<br>
-            reCAPTCHA, SSO and 2FA all work. Your session persists across restarts.
-          </p>
-          <div class="dialog-btns">
-            <button id="btn-login-go" class="btn primary small">Open Overleaf Login</button>
-            <button id="btn-login-cancel" class="btn small">Cancel</button>
-          </div>
-          <p id="login-status" class="status-msg"></p>
-        </div>
-
-        <!-- Project browser -->
-        <div id="project-browser" class="dialog-panel hidden">
-          <div class="project-browser-header">
-            <h3>Your Projects</h3>
-            <div class="project-browser-actions">
-              <button id="btn-refresh-projects" class="btn tiny" title="Refresh">↻</button>
-              <button id="btn-logout" class="btn tiny" title="Sign out">Sign out</button>
-            </div>
-          </div>
-          <input id="project-search" type="text" placeholder="Search projects…" spellcheck="false" />
-          <div id="project-list" class="project-list">
-            <p class="project-list-empty">Loading…</p>
-          </div>
-          <p id="project-status" class="status-msg"></p>
-        </div>
-
-        <!-- Clone dialog -->
-        <div id="clone-dialog" class="dialog-panel hidden">
-          <h3>Clone Repository</h3>
-          <label for="git-url">Git URL</label>
-          <input id="git-url" type="text" placeholder="https://git.overleaf.com/…" spellcheck="false" />
-          <div class="dialog-btns">
-            <button id="btn-clone-go" class="btn primary small">Clone</button>
-            <button id="btn-clone-cancel" class="btn small">Cancel</button>
-          </div>
-          <p id="clone-status" class="status-msg"></p>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ── Editor screen ─────────────────────────────────────── -->
-  <div id="editor-screen" class="screen">
-
-    <!-- Offline banner -->
-    <div id="offline-banner" class="offline-banner hidden">
-      <span class="offline-dot"></span>
-      <span>You are offline — edits are saved locally</span>
-      <span id="offline-unpushed" class="offline-tag"></span>
-    </div>
-
-    <!-- Back-online dialog -->
-    <div id="back-online-dialog" class="modal-overlay hidden">
-      <div class="modal-box">
-        <h3>Back online</h3>
-        <p>You have <strong id="back-online-count">0</strong> unsynced commit(s). Sync with Overleaf now?</p>
-        <div class="modal-btns">
-          <button id="btn-online-later" class="btn small">Later</button>
-          <button id="btn-online-sync" class="btn primary small">Sync now</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Toolbar -->
-    <header id="toolbar">
-      <div class="toolbar-left">
-        <button id="btn-back-projects" class="btn mini" title="Back to projects"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l4-4 4 4"/><path d="M7 5v9a4 4 0 0 0 4 4h6"/></svg> Projects</button>
-        <div class="toolbar-divider"></div>
-        <img src="mole_front.png" alt="Soil" class="toolbar-logo" />
-        <span class="toolbar-brand">Soil</span>
-        <div class="toolbar-divider"></div>
-        <select id="file-select" title="Current file"></select>
-      </div>
-      <div class="toolbar-center">
-        <div class="btn-group">
-          <button id="btn-compile" class="btn small primary" title="Compile (Ctrl+B)">▶ Compile</button>
-          <select id="auto-compile-select" title="Auto-compile">
-            <option value="off">Auto: Off</option>
-            <option value="normal" selected>Auto: Normal</option>
-            <option value="fast">Auto: Fast</option>
-          </select>
-        </div>
-        <div class="btn-group">
-          <button id="btn-push" class="btn small" title="Push (Ctrl+Shift+S)">↑ Push</button>
-          <button id="btn-pull" class="btn small" title="Pull">↓ Pull</button>
-        </div>
-      </div>
-      <div class="toolbar-right">
-        <button id="btn-ai" class="btn mini ai-btn" title="AI Assistant (Ollama)"><svg class="ai-sparkle" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.09 6.26L20 10l-5.91 1.74L12 18l-2.09-6.26L4 10l5.91-1.74L12 2z"/></svg> AI</button>
-        <div class="toolbar-divider"></div>
-        <span id="compile-indicator" class="indicator" title="Compile status"></span>
-        <span id="sync-indicator" class="indicator offline" title="Sync status">● Offline</span>
-        <div id="user-indicator" class="hidden">
-          <span id="user-email" class="indicator online" title="Overleaf account"></span>
-          <button id="btn-editor-logout" class="btn mini" title="Sign out">Sign out</button>
-        </div>
-      </div>
+    <header class="titlebar">
+      <button class="icon-btn js-menu" title="Menu" aria-label="Menu"><svg class="icon"><use href="#i-menu"/></svg></button>
     </header>
 
-    <!-- Main split -->
+    <div class="home">
+      <nav class="home-nav" aria-label="Start">
+        <div class="brand">
+          <img src="../../assets/icon.svg" alt="" width="40" height="40" />
+          <svg class="wordmark" viewBox="40 -720 1580 760" role="img" aria-label="Soil"><path d="M89 -227Q95 -221 95 -214Q95 -125 152 -74Q210 -24 305 -24Q344 -24 373 -50Q420 -89 420 -155Q420 -198 398 -234Q375 -269 340 -281Q190 -318 189 -319Q131 -339 93 -390Q55 -440 55 -507Q55 -567 86 -614Q117 -661 163 -684Q203 -704 243 -704Q322 -704 371 -670Q386 -660 405 -641L426 -672Q431 -679 436 -687Q442 -695 446 -700L449 -704Q450 -704 453 -704Q456 -705 459 -705Q466 -705 472 -699V-462L466 -456H448Q437 -456 435 -459Q433 -462 430 -479Q413 -605 329 -646Q292 -662 254 -662Q202 -662 168 -628Q135 -595 135 -542Q135 -508 152 -480Q169 -451 200 -435Q210 -430 294 -410Q365 -391 370 -389Q427 -367 464 -314Q500 -262 500 -191Q500 -109 455 -52Q410 4 337 19Q327 21 301 21Q195 21 129 -37Q124 -42 122 -41Q118 -36 107 -20Q96 -5 87 8Q78 20 78 21Q76 22 68 22Q61 22 55 16V-101Q55 -220 56 -222Q58 -227 76 -227ZM584 -214Q584 -305 642 -370Q700 -436 781 -446Q797 -448 806 -448Q893 -448 957 -384Q1027 -314 1027 -215Q1027 -195 1022 -168Q1010 -105 966 -58Q921 -12 858 4Q835 10 806 10Q776 10 753 4Q678 -15 631 -76Q584 -136 584 -214ZM860 -399Q833 -411 808 -411Q778 -411 751 -399Q695 -371 684 -290Q682 -272 682 -226Q682 -131 701 -91Q733 -30 806 -30Q928 -30 928 -193V-225Q928 -290 923 -313Q910 -374 860 -399ZM1187 -669Q1212 -667 1228 -652Q1244 -636 1244 -609Q1244 -573 1217 -558Q1204 -549 1185 -549Q1144 -549 1127 -589Q1125 -595 1125 -609Q1125 -637 1142 -653Q1160 -669 1187 -669ZM1088 -431Q1092 -431 1164 -436Q1236 -442 1238 -442H1241V-62Q1246 -52 1253 -50Q1260 -47 1288 -46H1311V0H1303Q1292 -3 1199 -3Q1108 -3 1090 0H1082V-46H1098H1109Q1151 -46 1159 -60Q1160 -62 1160 -205Q1160 -355 1156 -365Q1148 -385 1097 -385H1086V-408Q1086 -431 1088 -431ZM1362 -683Q1367 -683 1440 -688Q1514 -694 1516 -694H1519V-379Q1519 -62 1520 -60Q1528 -46 1570 -46H1581H1597V0H1589Q1571 -3 1479 -3Q1381 -3 1368 0H1360V-46H1376H1387Q1429 -46 1437 -60V-68Q1437 -77 1437 -91Q1437 -105 1438 -124Q1438 -143 1438 -168Q1438 -192 1438 -218Q1438 -243 1438 -272Q1438 -302 1438 -329Q1438 -366 1438 -408Q1438 -449 1438 -482Q1438 -515 1438 -542Q1437 -570 1437 -586Q1437 -602 1437 -603Q1434 -622 1422 -628Q1411 -635 1378 -637H1360V-660Q1360 -683 1362 -683Z"/></svg>
+        </div>
+        <button id="btn-overleaf-login" class="nav-item"><svg class="icon"><use href="#i-cloud"/></svg><span id="overleaf-login-label">Sign in to Overleaf</span></button>
+        <button id="btn-clone" class="nav-item"><svg class="icon"><use href="#i-git"/></svg><span>Clone from a Git URL</span></button>
+        <button id="btn-open" class="nav-item"><svg class="icon"><use href="#i-folder-open"/></svg><span>Open a folder</span></button>
+        <span class="spacer"></span>
+        <button id="btn-settings" class="nav-item"><svg class="icon"><use href="#i-settings"/></svg><span>Settings</span></button>
+      </nav>
+
+      <main class="home-sheet sheet">
+        <!-- First run: nothing to list yet -->
+        <section id="home-empty" class="home-empty">
+          <div class="home-empty-text">
+            <h1>Your papers, on your computer</h1>
+            <p>Write and compile LaTeX without a connection. When you are back online, push your work to Overleaf and pull in what your co-authors wrote.</p>
+            <div class="home-empty-actions">
+              <button id="btn-empty-login" class="btn primary large">Sign in to Overleaf</button>
+              <button id="btn-empty-open" class="btn large">Open a folder</button>
+            </div>
+          </div>
+          <img class="home-mole" src="mole.svg" alt="" />
+        </section>
+
+        <div class="home-lists">
+          <section id="recent-projects" class="hidden">
+            <h2>Recent</h2>
+            <div id="recent-list" class="list"></div>
+          </section>
+
+          <section id="project-browser" class="hidden">
+            <div class="section-head">
+              <h2>On Overleaf</h2>
+              <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="project-search" type="text" placeholder="Search projects" aria-label="Search projects" spellcheck="false" /></label>
+              <button id="btn-refresh-projects" class="icon-btn" title="Refresh" aria-label="Refresh"><svg class="icon"><use href="#i-refresh"/></svg></button>
+              <button id="btn-logout" class="btn quiet">Sign out</button>
+            </div>
+            <p id="project-status" class="status-msg" role="status"></p>
+            <div id="project-list" class="list">
+              <p class="list-empty">Loading projects…</p>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ── Editor ─────────────────────────────────────────────── -->
+  <div id="editor-screen" class="screen">
+    <header id="toolbar" class="titlebar">
+      <button class="icon-btn js-menu" title="Menu" aria-label="Menu"><svg class="icon"><use href="#i-menu"/></svg></button>
+      <button id="btn-back-projects" class="icon-btn" title="All projects" aria-label="All projects"><svg class="icon"><use href="#i-home"/></svg></button>
+      <h1 id="project-name" class="project-name"></h1>
+      <span class="spacer"></span>
+      <span id="sync-indicator" class="status" role="status" title="Sync status"></span>
+      <div class="titlebar-group">
+        <button id="btn-pull" class="btn quiet" title="Get the latest version from Overleaf"><svg class="icon"><use href="#i-down"/></svg>Pull</button>
+        <button id="btn-push" class="btn quiet" title="Send your changes to Overleaf (Ctrl+Shift+S)"><svg class="icon"><use href="#i-up"/></svg>Push</button>
+      </div>
+      <button id="btn-ai" class="icon-btn" title="Assistant" aria-label="Assistant"><svg class="icon"><use href="#i-sparkles"/></svg></button>
+    </header>
+
+    <div id="offline-banner" class="offline-banner hidden" role="status">
+      <svg class="icon"><use href="#i-cloud-off"/></svg>
+      <span>You are offline. Your work is saved on this computer.</span>
+      <span id="offline-unpushed"></span>
+    </div>
+
     <div id="split-container">
-      <!-- Sidebar -->
+      <!-- Files -->
       <aside id="sidebar">
         <div class="sidebar-head">
-          <span class="sidebar-label">Explorer</span>
-          <div class="sidebar-actions">
-            <button id="btn-new-file" class="icon-btn" title="New file">+</button>
-            <button id="btn-upload-file" class="icon-btn" title="Upload file"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="12" y2="12"/><line x1="15" y1="15" x2="12" y2="12"/></svg></button>
-          </div>
+          <h2>Files</h2>
+          <button id="btn-new-file" class="icon-btn" title="New file" aria-label="New file"><svg class="icon"><use href="#i-plus"/></svg></button>
+          <button id="btn-upload-file" class="icon-btn" title="Add files from this computer" aria-label="Add files from this computer"><svg class="icon"><use href="#i-upload"/></svg></button>
         </div>
-        <ul id="file-tree"></ul>
+        <ul id="file-tree" role="tree" aria-label="Files"></ul>
+        <div class="sidebar-foot">
+          <div id="user-indicator" class="account hidden">
+            <svg class="icon"><use href="#i-person"/></svg>
+            <span id="user-email" class="account-name" title="Overleaf account"></span>
+            <button id="btn-editor-logout" class="icon-btn" title="Sign out" aria-label="Sign out"><svg class="icon"><use href="#i-sign-out"/></svg></button>
+          </div>
+          <button id="btn-settings-editor" class="nav-item"><svg class="icon"><use href="#i-settings"/></svg><span>Settings</span></button>
+        </div>
       </aside>
 
-      <!-- Editor -->
-      <div id="editor-pane">
-        <div id="monaco-container"></div>
-      </div>
-
-      <!-- Resize gutter -->
-      <div id="gutter"></div>
-
-      <!-- PDF viewer -->
-      <div id="pdf-pane">
-        <div id="pdf-toolbar">
-          <button id="pdf-prev" class="pdf-ctrl">◀</button>
-          <span id="pdf-page-info" class="pdf-meta">—</span>
-          <button id="pdf-next" class="pdf-ctrl">▶</button>
-          <span class="pdf-dot">·</span>
-          <button id="pdf-zoom-out" class="pdf-ctrl">−</button>
-          <span id="pdf-zoom-level" class="pdf-meta">100%</span>
-          <button id="pdf-zoom-in" class="pdf-ctrl">+</button>
-          <span class="pdf-toolbar-spacer"></span>
-          <button id="btn-download-pdf" class="pdf-ctrl" title="Download PDF"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
-        </div>
-        <div id="pdf-viewer">
-          <canvas id="pdf-canvas"></canvas>
-        </div>
-        <p id="pdf-placeholder" class="placeholder">Compile to preview</p>
-      </div>
-
-      <!-- AI panel (collapsible) -->
-      <div id="ai-panel" class="ai-panel hidden">
-        <div class="ai-panel-header">
-          <span class="ai-panel-title"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.09 6.26L20 10l-5.91 1.74L12 18l-2.09-6.26L4 10l5.91-1.74L12 2z"/></svg> AI Assistant</span>
-          <div class="ai-panel-controls">
-            <select id="ai-model-select" class="ai-model-select" title="Select model">
-              <option value="">No models</option>
-            </select>
-            <button id="ai-panel-close" class="icon-btn" title="Close AI panel">&times;</button>
+      <!-- Source, with problems underneath -->
+      <div id="editor-column">
+        <section id="editor-pane" class="sheet" aria-label="Source">
+          <div class="pane-head">
+            <select id="file-select" class="file-select" title="Open another file" aria-label="Current file"></select>
           </div>
+          <div id="monaco-container"></div>
+        </section>
+
+        <section id="log-panel" class="sheet collapsed" aria-label="Problems and log">
+          <div id="log-resize-handle" class="log-resize-handle"></div>
+          <div id="log-header" class="log-header">
+            <button class="log-tab active" data-tab="errors">Problems<span id="error-count" class="count error hidden"></span><span id="warning-count" class="count warning hidden"></span></button>
+            <button class="log-tab" data-tab="console">Log</button>
+            <span class="spacer"></span>
+            <button id="log-toggle" class="icon-btn" title="Show or hide this panel" aria-label="Show or hide this panel" aria-expanded="false"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+          </div>
+          <div id="compile-errors" class="log-tab-content active"><p class="list-empty">Problems show up here after you compile.</p></div>
+          <div id="log-content" class="log-tab-content"></div>
+        </section>
+      </div>
+
+      <div id="gutter" title="Drag to resize. Double-click to reset."></div>
+
+      <!-- Result -->
+      <section id="pdf-pane" class="sheet" aria-label="PDF">
+        <div id="pdf-toolbar" class="pane-head">
+          <div class="split-btn">
+            <button id="btn-compile" class="btn primary" title="Compile (Ctrl+B)"><svg class="icon solid"><use href="#i-play"/></svg>Compile</button>
+            <select id="auto-compile-select" title="When to compile" aria-label="When to compile">
+              <option value="off">Only when I click Compile</option>
+              <option value="normal" selected>5 seconds after I stop typing</option>
+              <option value="fast">1.5 seconds after I stop typing</option>
+            </select>
+          </div>
+          <span id="compile-indicator" class="status" role="status"></span>
+          <span class="spacer"></span>
+          <button id="btn-download-pdf" class="icon-btn" title="Save the PDF as…" aria-label="Save the PDF as…"><svg class="icon"><use href="#i-download"/></svg></button>
         </div>
-        <div id="ai-messages" class="ai-messages">
+        <div id="pdf-viewer"><canvas id="pdf-canvas"></canvas></div>
+        <div id="pdf-placeholder" class="placeholder">
+          <p>Your PDF appears here</p>
+          <p class="hint">Press <kbd>Ctrl</kbd> <kbd>B</kbd> to compile</p>
+        </div>
+        <div id="pdf-nav" class="pdf-nav">
+          <button id="pdf-prev" class="icon-btn" title="Previous page" aria-label="Previous page"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
+          <span id="pdf-page-info" class="pdf-page">—</span>
+          <button id="pdf-next" class="icon-btn" title="Next page" aria-label="Next page"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+          <span class="pdf-nav-gap"></span>
+          <button id="pdf-zoom-out" class="icon-btn" title="Zoom out" aria-label="Zoom out"><svg class="icon"><use href="#i-minus"/></svg></button>
+          <button id="pdf-zoom-level" class="pdf-zoom" title="Fit to width">100%</button>
+          <button id="pdf-zoom-in" class="icon-btn" title="Zoom in" aria-label="Zoom in"><svg class="icon"><use href="#i-plus"/></svg></button>
+        </div>
+      </section>
+
+      <!-- Assistant -->
+      <section id="ai-panel" class="sheet ai-panel hidden" aria-label="Assistant">
+        <div class="pane-head">
+          <h2>Assistant</h2>
+          <span class="spacer"></span>
+          <select id="ai-model-select" title="Model" aria-label="Model">
+            <option value="">No models</option>
+          </select>
+          <button id="ai-panel-close" class="icon-btn" title="Close" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="ai-messages" class="ai-messages" aria-live="polite">
           <div class="ai-welcome-msg">
-            <p>Ask me anything about your LaTeX document — fix errors, generate code, or get help.</p>
-            <p class="ai-privacy-note">Everything runs locally via Ollama — nothing leaves your machine.</p>
+            <p>Ask about the file you have open: fix an error, write a table, explain a command.</p>
+            <p>It runs on this computer with Ollama. Nothing you write is sent anywhere.</p>
           </div>
         </div>
         <div class="ai-input-row">
-          <textarea id="ai-input" class="ai-input" placeholder="Ask anything about your LaTeX document…" rows="2"></textarea>
-          <button id="ai-send" class="btn small primary ai-send" title="Send">▶</button>
-          <button id="ai-cancel" class="btn small danger ai-cancel hidden" title="Stop generation (Esc)">■</button>
+          <textarea id="ai-input" placeholder="Ask about your document" aria-label="Message" rows="2"></textarea>
+          <button id="ai-send" class="icon-btn filled" title="Send (Enter)" aria-label="Send"><svg class="icon"><use href="#i-up"/></svg></button>
+          <button id="ai-cancel" class="icon-btn filled hidden" title="Stop (Esc)" aria-label="Stop"><svg class="icon solid"><use href="#i-stop"/></svg></button>
         </div>
-      </div>
+      </section>
     </div>
 
-    <!-- Log panel -->
-    <footer id="log-panel">
-      <div id="log-resize-handle" class="log-resize-handle"></div>
-      <div id="log-header">
-        <div class="log-tabs">
-          <button class="log-tab active" data-tab="errors">Errors &amp; Warnings</button>
-          <button class="log-tab" data-tab="console">Console</button>
-        </div>
-        <span id="log-toggle" class="log-chevron">▾</span>
-      </div>
-      <div id="compile-errors" class="log-tab-content active"></div>
-      <div id="log-content" class="log-tab-content"></div>
-    </footer>
+    <div id="toasts" class="toasts" role="alert"></div>
   </div>
 
-  <!-- ── Push + Commit dialog ───────────────────────────────── -->
-  <div id="push-dialog" class="modal-overlay hidden">
-    <div class="modal-box">
-      <h3>Push + Commit</h3>
-      <p>Sync these changes with Overleaf?</p>
-      <div id="push-changed-files" class="changed-files-list"></div>
+  <!-- ── Dialogs ────────────────────────────────────────────────
+       data-cancel: button that Escape presses
+       data-focus : what gets the keyboard; dialogs without it can appear
+                    while someone is typing, so they never take Enter -->
+  <div id="login-dialog" class="modal-overlay hidden" data-cancel="btn-login-cancel" data-focus="btn-login-go">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="login-title" tabindex="-1">
+      <h2 id="login-title">Sign in to Overleaf</h2>
+      <p>Overleaf opens in its own window. Single sign-on and two-factor codes work as usual, and you stay signed in next time.</p>
+      <p id="login-status" class="status-msg" role="status"></p>
       <div class="modal-btns">
-        <button id="btn-push-cancel" class="btn small">Cancel</button>
-        <button id="btn-push-confirm" class="btn primary small">Push</button>
+        <button id="btn-login-cancel" class="btn">Cancel</button>
+        <button id="btn-login-go" class="btn primary">Continue to Overleaf</button>
       </div>
     </div>
   </div>
 
-  <!-- ── Conflict dialog ───────────────────────────────────── -->
-  <div id="conflict-dialog" class="modal-overlay hidden">
-    <div class="modal-box">
-      <h3>Changes to combine</h3>
+  <div id="clone-dialog" class="modal-overlay hidden" data-cancel="btn-clone-cancel" data-focus="git-url">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="clone-title" tabindex="-1">
+      <h2 id="clone-title">Clone from a Git URL</h2>
+      <p>Paste the address that Overleaf shows for the project under Git.</p>
+      <label for="git-url">Git URL</label>
+      <input id="git-url" class="field mono" type="text" placeholder="https://git.overleaf.com/…" spellcheck="false" />
+      <p id="clone-status" class="status-msg" role="status"></p>
+      <div class="modal-btns">
+        <button id="btn-clone-cancel" class="btn">Cancel</button>
+        <button id="btn-clone-go" class="btn primary">Clone</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="back-online-dialog" class="modal-overlay hidden" data-cancel="btn-online-later">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="online-title" tabindex="-1">
+      <h2 id="online-title">You are back online</h2>
+      <p>Commits waiting to be pushed to Overleaf: <strong id="back-online-count">0</strong></p>
+      <div class="modal-btns">
+        <button id="btn-online-later" class="btn">Later</button>
+        <button id="btn-online-sync" class="btn primary">Push now</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="push-dialog" class="modal-overlay hidden" data-cancel="btn-push-cancel" data-focus="btn-push-confirm">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="push-title" tabindex="-1">
+      <h2 id="push-title">Push to Overleaf</h2>
+      <p>These changes will be sent to your project.</p>
+      <div id="push-changed-files" class="changed-files"></div>
+      <div class="modal-btns">
+        <button id="btn-push-cancel" class="btn">Cancel</button>
+        <button id="btn-push-confirm" class="btn primary">Push</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="conflict-dialog" class="modal-overlay hidden" data-cancel="btn-conflict-close">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="conflict-title" tabindex="-1">
+      <h2 id="conflict-title">Changes to combine</h2>
       <p id="conflict-message"></p>
-      <div id="conflict-files" class="changed-files-list"></div>
+      <div id="conflict-files" class="changed-files"></div>
       <p id="conflict-help">In each file, the two versions are marked like this. Keep what you want, delete the three marker lines, then push.</p>
       <pre id="conflict-example" class="conflict-example">&lt;&lt;&lt;&lt;&lt;&lt;&lt; your version
 =======
 &gt;&gt;&gt;&gt;&gt;&gt;&gt; version from Overleaf</pre>
       <div class="modal-btns">
-        <button id="btn-conflict-close" class="btn primary small">Show me</button>
+        <button id="btn-conflict-close" class="btn primary">Show me</button>
       </div>
     </div>
   </div>
 
-  <!-- ── New file dialog ────────────────────────────────────── -->
-  <div id="new-file-dialog" class="modal-overlay hidden">
-    <div class="modal-box">
-      <h3>New File</h3>
-      <p>Enter a filename (e.g. <code>chapter2.tex</code>)</p>
-      <input id="new-file-name" class="modal-input" type="text" placeholder="filename.tex" spellcheck="false" />
+  <div id="new-file-dialog" class="modal-overlay hidden" data-cancel="btn-newfile-cancel" data-focus="new-file-name">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="newfile-title" tabindex="-1">
+      <h2 id="newfile-title">New file</h2>
+      <label for="new-file-name">Name, with its folder if it goes in one</label>
+      <input id="new-file-name" class="field mono" type="text" placeholder="chapters/results.tex" spellcheck="false" />
       <div class="modal-btns">
-        <button id="btn-newfile-cancel" class="btn small">Cancel</button>
-        <button id="btn-newfile-create" class="btn primary small">Create</button>
+        <button id="btn-newfile-cancel" class="btn">Cancel</button>
+        <button id="btn-newfile-create" class="btn primary">Create</button>
       </div>
     </div>
   </div>
 
-  <!-- ── Git token dialog ───────────────────────────────────── -->
-  <div id="git-token-dialog" class="modal-overlay hidden">
-    <div class="modal-box">
-      <h3>Git Authentication Token</h3>
-      <p>Overleaf requires a Git token to clone projects.<br>Go to <strong>Overleaf &rarr; Account Settings &rarr; Git Integration</strong> and copy your token.</p>
-      <input id="git-token-input" class="modal-input" type="text" placeholder="Paste your token here…" spellcheck="false" autocomplete="off" />
-      <p id="git-token-status" class="status-msg"></p>
+  <div id="git-token-dialog" class="modal-overlay hidden" data-cancel="btn-token-cancel" data-focus="git-token-input">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="token-title" tabindex="-1">
+      <h2 id="token-title">Add your Overleaf Git token</h2>
+      <p>Overleaf needs a token to sync projects. In Overleaf, go to <strong>Account settings</strong>, then <strong>Git integration</strong>, and copy yours.</p>
+      <label for="git-token-input">Git token</label>
+      <input id="git-token-input" class="field mono" type="text" placeholder="olp_…" spellcheck="false" autocomplete="off" />
+      <p id="git-token-status" class="status-msg" role="status"></p>
       <div class="modal-btns">
-        <button id="btn-token-cancel" class="btn small">Cancel</button>
-        <button id="btn-token-settings" class="btn small">Open Overleaf Settings</button>
-        <button id="btn-token-save" class="btn primary small">Save</button>
+        <button id="btn-token-settings" class="btn quiet start">Open Overleaf settings</button>
+        <button id="btn-token-cancel" class="btn">Cancel</button>
+        <button id="btn-token-save" class="btn primary">Save</button>
       </div>
     </div>
   </div>
 
-  <!-- ── Settings dialog ────────────────────────────────────── -->
-  <div id="settings-dialog" class="modal-overlay hidden">
-    <div class="modal-box settings-box">
-      <h3>Settings</h3>
+  <div id="settings-dialog" class="modal-overlay hidden" data-cancel="btn-settings-close">
+    <div class="modal-box settings-box" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+      <h2 id="settings-title">Settings</h2>
 
-      <!-- Git Token section -->
-      <div class="settings-section">
-        <label class="settings-label">Git Token</label>
-        <div id="settings-token-row" class="settings-token-row">
+      <section class="setting">
+        <h3>Appearance</h3>
+        <div id="theme-toggle" class="segmented" role="group" aria-label="Appearance">
+          <button class="theme-btn" data-theme="light"><svg class="icon"><use href="#i-sun"/></svg>Light</button>
+          <button class="theme-btn" data-theme="dark"><svg class="icon"><use href="#i-moon"/></svg>Dark</button>
+          <button class="theme-btn" data-theme="system"><svg class="icon"><use href="#i-monitor"/></svg>System</button>
+        </div>
+      </section>
+
+      <section class="setting">
+        <h3>Overleaf Git token</h3>
+        <div id="settings-token-row" class="setting-row">
           <span id="settings-token-display" class="token-display">No token saved</span>
-          <div class="settings-token-actions">
-            <button id="btn-settings-token-change" class="btn tiny">Change</button>
-            <button id="btn-settings-token-delete" class="btn tiny danger">Delete</button>
-          </div>
+          <button id="btn-settings-token-delete" class="btn quiet">Delete</button>
+          <button id="btn-settings-token-change" class="btn">Change</button>
         </div>
-        <div id="settings-token-edit" class="hidden">
-          <input id="settings-token-input" class="modal-input" type="text" placeholder="Paste new token…" spellcheck="false" autocomplete="off" />
-          <div class="modal-btns" style="margin-top:8px">
-            <button id="btn-settings-token-edit-cancel" class="btn tiny">Cancel</button>
-            <button id="btn-settings-token-edit-save" class="btn tiny primary">Save</button>
-          </div>
+        <div id="settings-token-edit" class="setting-row hidden">
+          <input id="settings-token-input" class="field mono" type="text" placeholder="olp_…" aria-label="New token" spellcheck="false" autocomplete="off" />
+          <button id="btn-settings-token-edit-cancel" class="btn quiet">Cancel</button>
+          <button id="btn-settings-token-edit-save" class="btn">Save</button>
         </div>
-        <p id="settings-token-status" class="status-msg"></p>
-      </div>
+        <p id="settings-token-status" class="status-msg" role="status"></p>
+      </section>
 
-      <!-- AI / Ollama section -->
-      <div class="settings-section">
-        <label class="settings-label">AI Assistant (Ollama)</label>
-        <div class="settings-ai-row">
-          <span class="settings-desc">Model:</span>
-          <select id="settings-ai-model" class="ai-model-select" title="Preferred model">
-            <option value="">Not connected</option>
-          </select>
-          <span id="settings-ollama-status" class="settings-desc"></span>
+      <section class="setting">
+        <h3>Assistant <span id="settings-ollama-status" class="status"></span></h3>
+        <div class="setting-row">
+          <label for="settings-ai-model">Model</label>
+          <select id="settings-ai-model"><option value="">Not connected</option></select>
         </div>
-        <div class="settings-ai-row" style="margin-top:8px">
-          <span class="settings-desc">On startup:</span>
-          <select id="settings-ai-startup" class="ai-model-select" title="Ollama startup behaviour">
+        <div class="setting-row">
+          <label for="settings-ai-startup">When Ollama is not running</label>
+          <select id="settings-ai-startup">
             <option value="ask">Ask me</option>
-            <option value="always">Start automatically</option>
-            <option value="never">Never ask</option>
+            <option value="always">Start it</option>
+            <option value="never">Do nothing</option>
           </select>
         </div>
-      </div>
+      </section>
 
-      <!-- Danger Zone -->
-      <div class="settings-section settings-danger">
-        <label class="settings-label">Danger Zone</label>
-        <p class="settings-desc">Delete all stored data (Overleaf session, Git token, recent projects) and restore Soil to a fresh state.</p>
-        <button id="btn-reset-all" class="btn small danger">Reset All Data</button>
-      </div>
+      <section class="setting">
+        <h3>Reset Soil</h3>
+        <div class="setting-row">
+          <p>Signs you out and deletes your token and recent projects. Your project files stay.</p>
+          <button id="btn-reset-all" class="btn danger">Reset…</button>
+        </div>
+      </section>
 
-      <div class="modal-btns" style="margin-top:16px">
-        <button id="btn-settings-close" class="btn small">Close</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ── Reset confirmation dialog ──────────────────────────── -->
-  <div id="reset-confirm-dialog" class="modal-overlay hidden">
-    <div class="modal-box">
-      <h3>⚠️ Are you sure?</h3>
-      <p>This will delete <strong>all</strong> stored data:</p>
-      <ul class="reset-list">
-        <li>Overleaf session &amp; cookies</li>
-        <li>Saved Git token</li>
-        <li>Recent projects list</li>
-      </ul>
-      <p>Local project files on disk will <strong>not</strong> be deleted.</p>
       <div class="modal-btns">
-        <button id="btn-reset-cancel" class="btn small">Cancel</button>
-        <button id="btn-reset-confirm" class="btn small danger">I'm sure — delete everything</button>
+        <button id="btn-settings-close" class="btn">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- ── Ollama start prompt ────────────────────────────────── -->
-  <div id="ollama-prompt-dialog" class="modal-overlay hidden">
-    <div class="modal-box">
-      <h3>Start Ollama?</h3>
-      <p>Ollama is installed but not running.<br>Would you like to start it for the AI assistant?</p>
-      <div class="modal-btns ollama-prompt-btns">
-        <button id="btn-ollama-yes-once" class="btn small primary">Yes, this time</button>
-        <button id="btn-ollama-yes-always" class="btn small">Yes, every time</button>
-        <button id="btn-ollama-no" class="btn small">No</button>
-      </div>
-      <label class="ollama-never-label">
-        <input type="checkbox" id="ollama-never-ask" /> Never ask again
-      </label>
-    </div>
-  </div>
-
-  <!-- ── Ollama not installed prompt ────────────────────────── -->
-  <div id="ollama-install-dialog" class="modal-overlay hidden">
-    <div class="modal-box">
-      <h3>Ollama not found</h3>
-      <p>The AI assistant needs <strong>Ollama</strong> running locally.<br>It's free, open-source, and everything stays on your machine.</p>
+  <div id="reset-confirm-dialog" class="modal-overlay hidden" data-cancel="btn-reset-cancel" data-focus="btn-reset-cancel">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="reset-title" tabindex="-1">
+      <h2 id="reset-title">Reset Soil?</h2>
+      <p>This deletes your Overleaf session, your Git token and the list of recent projects. Project files on this computer are not deleted.</p>
       <div class="modal-btns">
-        <button id="btn-ollama-get" class="btn small primary">Get Ollama</button>
-        <button id="btn-ollama-install-close" class="btn small">Close</button>
+        <button id="btn-reset-cancel" class="btn">Cancel</button>
+        <button id="btn-reset-confirm" class="btn danger solid">Reset Soil</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ollama-prompt-dialog" class="modal-overlay hidden" data-cancel="btn-ollama-no" data-focus="btn-ollama-yes-once">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="ollama-title" tabindex="-1">
+      <h2 id="ollama-title">Start Ollama?</h2>
+      <p>The assistant runs on Ollama, which is not running right now.</p>
+      <label class="check"><input type="checkbox" id="ollama-never-ask" /> Do not ask again</label>
+      <div class="modal-btns">
+        <button id="btn-ollama-no" class="btn">Not now</button>
+        <button id="btn-ollama-yes-always" class="btn">Always start it</button>
+        <button id="btn-ollama-yes-once" class="btn primary">Start</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ollama-install-dialog" class="modal-overlay hidden" data-cancel="btn-ollama-install-close" data-focus="btn-ollama-get">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="install-title" tabindex="-1">
+      <h2 id="install-title">The assistant needs Ollama</h2>
+      <p>Ollama is a free, open-source program that runs language models on your own computer. Install it, then come back here.</p>
+      <div class="modal-btns">
+        <button id="btn-ollama-install-close" class="btn">Close</button>
+        <button id="btn-ollama-get" class="btn primary">Get Ollama</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── First-run setup ────────────────────────────────────── -->
+  <div id="setup-overlay" class="setup hidden">
+    <div class="setup-card">
+      <img src="../../assets/icon.svg" alt="" width="88" height="88" />
+      <h1>Getting Soil ready</h1>
+      <p>Soil downloads its own copy of LaTeX and Git. This happens once.</p>
+      <div class="progress-track"><div id="setup-progress-bar" class="progress-fill"></div></div>
+      <p id="setup-message" class="setup-status" role="status">Preparing…</p>
+      <div class="setup-btns">
+        <button id="btn-skip-setup" class="btn hidden">Continue without it</button>
+        <button id="btn-retry-setup" class="btn primary hidden">Try again</button>
       </div>
     </div>
   </div>

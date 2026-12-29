@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 //  Soil — Electron Main Process
 // ─────────────────────────────────────────────────────────────
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, nativeTheme, shell } = require('electron');
 const path  = require('path');
 const fs    = require('fs');
 const { pathToFileURL }  = require('url');
@@ -127,6 +127,8 @@ async function reloadWindow () {
 }
 
 // ── Window ───────────────────────────────────────────────────
+const TITLE_BAR = 44;   // height of .titlebar in ui/style.css
+
 function createWindow () {
   allowClose = false;
   mainWindow = new BrowserWindow({
@@ -135,8 +137,11 @@ function createWindow () {
     minWidth : 900,
     minHeight: 600,
     title: 'Soil',
+    // The page draws its own title bar; the system adds the window buttons
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#eae8e3' : '#25221f', height: TITLE_BAR },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151412' : '#f0efec',
     icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -380,6 +385,16 @@ app.whenReady().then(async () => {
   });
 
   // ── IPC: Open project ──
+  // Window buttons, menus and dialogs follow the theme chosen in the page
+  ipcMain.on('window-theme', (_e, theme, symbolColor) => {
+    if (!['light', 'dark', 'system'].includes(theme) || !/^#[0-9a-f]{6}$/i.test(symbolColor)) return;
+    nativeTheme.themeSource = theme;
+    if (process.platform !== 'darwin') mainWindow?.setTitleBarOverlay({ color: '#00000000', symbolColor, height: TITLE_BAR });
+  });
+  ipcMain.on('show-menu', (_e, x, y) => {
+    Menu.getApplicationMenu().popup({ window: mainWindow, x: Math.round(x), y: Math.round(y) });
+  });
+
   ipcMain.handle('open-project', async () => {
     await handleOpenProject();
   });

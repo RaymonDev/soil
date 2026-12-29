@@ -73,6 +73,10 @@ describe('app', { concurrency: 4 }, () => {
     await run('chatKeepsAnswersApart', {});
   });
   it('lets the user continue when setup fails', { skip: process.platform !== 'win32' }, () => run('setupCanBeSkipped', {}));
+  it('works from the keyboard', () => run('worksFromTheKeyboard', {
+    dir: project('tree', { 'main.tex': 'main\n', 'parts/one.tex': 'first part\n', 'parts/deep/two.tex': 'second part\n' })
+  }));
+  it('applies the theme to the window, the page and the editor', () => run('themesReachEveryPart', {}));
   it('opens links in the browser', () => run('linksOpenInBrowser', {}));
 
   it('keeps edits when the window closes', () => run('closingKeepsEdits', {
