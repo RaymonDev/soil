@@ -5,21 +5,33 @@
 // ─────────────────────────────────────────────────────────────
 const { app } = require('electron');
 const https   = require('https');
-const http    = require('http');
 const fs      = require('fs');
 const path    = require('path');
-const { exec }      = require('child_process');
+const crypto  = require('crypto');
+const { execFile }   = require('child_process');
 const { promisify }  = require('util');
+const { pipeline }   = require('stream/promises');
+const { Transform }  = require('stream');
 
-const execP = promisify(exec);
+const execFileP = promisify(execFile);
 
-// ── Download URLs ────────────────────────────────────────────
-// TinyTeX "daily" tag always points to the latest build
-const TINYTEX_URLS = {
-  win32  : 'https://github.com/rstudio/tinytex-releases/releases/download/daily/TinyTeX-1.zip',
-  darwin : 'https://github.com/rstudio/tinytex-releases/releases/download/daily/TinyTeX-1.tgz',
-  linux  : 'https://github.com/rstudio/tinytex-releases/releases/download/daily/TinyTeX-1.tar.gz'
-};
+// ── Downloads ────────────────────────────────────────────────
+const TINYTEX_RELEASE = 'https://api.github.com/repos/rstudio/tinytex-releases/releases/tags/daily';
+const TINYTEX_FILES   = 'https://github.com/rstudio/tinytex-releases/releases/download/daily/';
+const MINGIT_RELEASE  = 'https://api.github.com/repos/git-for-windows/git/releases/latest';
+
+/** Name of the TinyTeX build for a platform */
+function tinyTexFile (platform = process.platform, arch = process.arch) {
+  if (platform === 'win32')  return 'TinyTeX-1-windows.exe';     // self-extracting 7-Zip archive
+  if (platform === 'darwin') return 'TinyTeX-1-darwin.tar.xz';
+  return `TinyTeX-1-linux-${arch === 'arm64' ? 'arm64' : 'x86_64'}.tar.xz`;
+}
+
+// Missing-file names come from the LaTeX log, which the document controls, so
+// only plain file names are accepted and nothing else ever reaches a shell.
+const SAFE_FILE_NAME  = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+const SAFE_TLMGR_ARG  = /^[A-Za-z0-9._+:/=-]+$/;
+const RETRY_AFTER_MS  = 10 * 60 * 1000;   // don't retry a package on every compile
 
 // ── Package-name exceptions (.sty → TeX Live package) ────────
 const PACKAGE_MAP = {
@@ -45,6 +57,7 @@ class ToolManager {
     this.log = log || (() => {});
     this._progressCb = null;
     this._toolsDir = null;
+    this._attempted = new Map();   // missing file → time we last tried to install it
   }
 
   /** Register a progress callback: ({ step, message, percent }) */
@@ -86,9 +99,10 @@ class ToolManager {
 
   get gitBinary () {
     if (process.platform === 'win32') {
-      return path.join(this.gitDir, 'cmd', 'git.exe');
+      const bundled = path.join(this.gitDir, 'cmd', 'git.exe');
+      if (fs.existsSync(bundled)) return bundled;
     }
-    return 'git';   // macOS / Linux — use system git
+    return 'git';   // macOS / Linux, or Windows before setup — use system git
   }
 
   /** Full PATH string with bundled tools prepended */
@@ -110,7 +124,7 @@ class ToolManager {
 
   get isGitInstalled () {
     if (process.platform !== 'win32') return true;
-    return fs.existsSync(this.gitBinary);
+    return fs.existsSync(path.join(this.gitDir, 'cmd', 'git.exe'));
   }
 
   get isReady () { return this.isTexInstalled && this.isGitInstalled; }
@@ -120,53 +134,46 @@ class ToolManager {
   async ensureTools () {
     fs.mkdirSync(this.toolsDir, { recursive: true });
 
-    if (!this.isTexInstalled) {
-      await this._installTinyTeX();
-    } else {
-      this._emit('tex', 'TinyTeX already installed ✓');
-    }
-
-    if (!this.isGitInstalled) {
-      await this._installMinGit();
-    } else {
-      this._emit('git', 'Git already installed ✓');
-    }
+    // Independent of each other: a TinyTeX problem must not leave the user without Git
+    const failures = [];
+    const step = async (name, installed, install) => {
+      if (installed) { this._emit('setup', `${name} already installed ✓`); return; }
+      try { await install(); } catch (err) { failures.push(`${name}: ${err.message}`); }
+    };
+    await step('Git', this.isGitInstalled, () => this._installMinGit());
+    await step('TinyTeX', this.isTexInstalled, () => this._installTinyTeX());
+    if (failures.length) throw new Error(failures.join(' · '));
   }
 
   // ── TinyTeX ────────────────────────────────────────────────
 
   async _installTinyTeX () {
-    const url = TINYTEX_URLS[process.platform] || TINYTEX_URLS.linux;
-    const ext = process.platform === 'win32' ? '.zip'
-              : process.platform === 'darwin' ? '.tgz' : '.tar.gz';
-    const archivePath = path.join(this.toolsDir, `TinyTeX-1${ext}`);
+    const name        = tinyTexFile();
+    const archivePath = path.join(this.toolsDir, name);
 
     // 1. Download
     this._emit('tex', 'Downloading TinyTeX…', 0);
-    await this._download(url, archivePath, 'TinyTeX');
+    const asset = await this._findAsset(TINYTEX_RELEASE, n => n === name)
+      .catch(() => ({ url: TINYTEX_FILES + name }));   // API unavailable — use the direct link
+    await this._download(asset, archivePath, 'TinyTeX');
 
-    // 2. Remove previous install
-    if (fs.existsSync(this.texDir)) {
-      fs.rmSync(this.texDir, { recursive: true, force: true });
-    }
+    // 2. Extract, replacing any previous install
+    this._emit('tex', 'Extracting TinyTeX (this may take a few minutes)…', -1);
+    await this._extract(archivePath, this.texDir);
 
-    // 3. Extract
-    this._emit('tex', 'Extracting TinyTeX (this may take a minute)…', -1);
-    await this._extract(archivePath, this.toolsDir);
-
-    // 4. Clean up archive
+    // 3. Clean up archive
     try { fs.unlinkSync(archivePath); } catch { /* ok */ }
 
-    // 5. Verify
+    // 4. Verify
     if (!this.isTexInstalled) {
       throw new Error('TinyTeX extraction failed — pdflatex not found');
     }
 
-    // 6. Configure package repository (detect TL version → use pretest if needed)
+    // 5. Configure package repository (detect TL version → use pretest if needed)
     this._emit('tex', 'Configuring TeX package manager…', -1);
     await this._configureTlmgrRepo();
 
-    // 7. Update tlmgr itself so package installs work reliably
+    // 6. Update tlmgr itself so package installs work reliably
     this._emit('tex', 'Updating TeX package manager…', -1);
     try { await this._runTlmgr(['update', '--self']); } catch { /* non-fatal */ }
 
@@ -179,28 +186,22 @@ class ToolManager {
     if (process.platform !== 'win32') return;
 
     this._emit('git', 'Finding latest MinGit release…', 0);
-    const url = await this._getMinGitUrl();
+    const asset = await this._findAsset(MINGIT_RELEASE, n => /^MinGit-[\d.]+-64-bit\.zip$/i.test(n));
 
     const archivePath = path.join(this.toolsDir, 'MinGit.zip');
 
     // 1. Download
     this._emit('git', 'Downloading MinGit…', 0);
-    await this._download(url, archivePath, 'MinGit');
+    await this._download(asset, archivePath, 'MinGit');
 
-    // 2. Remove previous install
-    if (fs.existsSync(this.gitDir)) {
-      fs.rmSync(this.gitDir, { recursive: true, force: true });
-    }
-    fs.mkdirSync(this.gitDir, { recursive: true });
-
-    // 3. Extract  (MinGit zip has no root folder → extract into gitDir)
+    // 2. Extract, replacing any previous install
     this._emit('git', 'Extracting MinGit…', -1);
     await this._extract(archivePath, this.gitDir);
 
-    // 4. Clean up
+    // 3. Clean up
     try { fs.unlinkSync(archivePath); } catch { /* ok */ }
 
-    // 5. Verify
+    // 4. Verify
     if (!this.isGitInstalled) {
       throw new Error('MinGit extraction failed — git.exe not found');
     }
@@ -208,46 +209,33 @@ class ToolManager {
     this._emit('git', 'MinGit installed ✓', 100);
   }
 
-  /** Discover the latest MinGit download URL via the GitHub API */
-  _getMinGitUrl () {
-    return new Promise((resolve, reject) => {
-      // Use the GitHub API to list assets on the latest release
-      https.get('https://api.github.com/repos/git-for-windows/git/releases/latest', {
-        headers: {
-          'User-Agent': 'Soil-Editor/1.0',
-          'Accept': 'application/vnd.github.v3+json'
-        }
-      }, (res) => {
-        let body = '';
-        res.on('data', (chunk) => { body += chunk; });
-        res.on('end', () => {
-          try {
-            const release = JSON.parse(body);
-            const asset = (release.assets || []).find(a =>
-              /^MinGit-.*-64-bit\.zip$/i.test(a.name) &&
-              !/busybox/i.test(a.name)
-            );
-            if (asset && asset.browser_download_url) {
-              return resolve(asset.browser_download_url);
-            }
-            reject(new Error('MinGit asset not found in latest release'));
-          } catch (e) {
-            reject(new Error('Failed to parse GitHub release: ' + e.message));
-          }
-        });
-      }).on('error', reject);
-    });
+  /** Look up a release file: its download URL and the SHA-256 GitHub publishes for it */
+  async _findAsset (releaseUrl, matches) {
+    const chunks = [];
+    for await (const chunk of await this._get(releaseUrl)) chunks.push(chunk);
+    const release = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+    const asset   = (release.assets || []).find(a => matches(a.name));
+    if (!asset) throw new Error('No matching download in the latest release');
+    const sha256 = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest || '')?.[1];
+    return { url: asset.browser_download_url, sha256 };
   }
 
   // ── Package management ─────────────────────────────────────
 
   /** Run a tlmgr command and return { stdout, stderr } */
   async _runTlmgr (args) {
-    const tlmgr = path.join(this.texBinDir,
-      process.platform === 'win32' ? 'tlmgr.bat' : 'tlmgr');
-    const env = { ...process.env, PATH: this.toolPATH };
-    const cmd = `"${tlmgr}" ${args.join(' ')}`;
-    return execP(cmd, { timeout: 300_000, env });
+    const bad = args.find(a => !SAFE_TLMGR_ARG.test(a));
+    if (bad !== undefined) throw new Error(`Refusing unsafe tlmgr argument: ${bad}`);
+
+    const opts = { timeout: 300_000, env: { ...process.env, PATH: this.toolPATH } };
+    if (process.platform !== 'win32') {
+      return execFileP(path.join(this.texBinDir, 'tlmgr'), args, opts);
+    }
+    // .bat files can only run through cmd.exe; every argument was checked above
+    const tlmgr = path.join(this.texBinDir, 'tlmgr.bat');
+    return execFileP(process.env.ComSpec || 'cmd.exe',
+      ['/d', '/s', '/c', `""${tlmgr}" ${args.join(' ')}"`],
+      { ...opts, windowsVerbatimArguments: true, windowsHide: true });
   }
 
   /**
@@ -261,7 +249,7 @@ class ToolManager {
     try {
       const bin = path.join(this.texBinDir,
         process.platform === 'win32' ? 'pdflatex.exe' : 'pdflatex');
-      const { stdout } = await execP(`"${bin}" --version`, { timeout: 10_000 });
+      const { stdout } = await execFileP(bin, ['--version'], { timeout: 10_000 });
       const m = stdout.match(/TeX Live (\d{4})/);
       if (m) tlYear = parseInt(m[1], 10);
     } catch { /* fallback below */ }
@@ -335,8 +323,11 @@ class ToolManager {
    * @returns {string[]} package names that were installed
    */
   async autoInstallFromLog (logOutput) {
-    const missing = this._parseMissingFiles(logOutput);
+    const now = Date.now();
+    const missing = this._parseMissingFiles(logOutput)
+      .filter(f => now - (this._attempted.get(f) ?? -Infinity) > RETRY_AFTER_MS);
     if (!missing.length) return [];
+    for (const f of missing) this._attempted.set(f, now);
 
     // Resolve file names → TeX Live package names
     const pkgs = [...new Set(missing.map(f => this._fileToPackage(f)))];
@@ -348,7 +339,7 @@ class ToolManager {
     if (installed < pkgs.length) {
       for (const file of missing) {
         const resolved = await this._searchPackageForFile(file);
-        if (resolved && !pkgs.includes(resolved)) {
+        if (resolved && SAFE_FILE_NAME.test(resolved) && !pkgs.includes(resolved)) {
           this.log(`Resolved ${file} → ${resolved} (via search)`);
           installed += await this.installPackages([resolved]);
         }
@@ -407,78 +398,106 @@ class ToolManager {
       let m;
       while ((m = re.exec(log)) !== null) {
         const name = m[1].trim();
-        if (name && !name.includes('/') && !name.includes('\\')) {
-          files.add(name);
-        }
+        if (SAFE_FILE_NAME.test(name)) files.add(name);
       }
     }
     return [...files];
   }
 
-  // ── Download (follows redirects) ──────────────────────────
+  // ── Download ──────────────────────────────────────────────
 
-  _download (url, destPath, label) {
+  /** HTTPS GET following redirects; resolves with the response stream */
+  _get (url, redirects = 0) {
     return new Promise((resolve, reject) => {
-      const follow = (u, redirects = 0) => {
-        if (redirects > 10) return reject(new Error('Too many redirects'));
-        const lib = u.startsWith('https') ? https : http;
-        lib.get(u, { headers: { 'User-Agent': 'Soil-Editor/1.0' } }, (res) => {
-          // Follow 3xx redirects
-          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            res.resume();
-            return follow(res.headers.location, redirects + 1);
-          }
-          if (res.statusCode !== 200) {
-            res.resume();
-            return reject(new Error(`HTTP ${res.statusCode} downloading ${label}`));
-          }
-
-          const total    = parseInt(res.headers['content-length'], 10) || 0;
-          let   received = 0;
-          const file     = fs.createWriteStream(destPath);
-
-          res.on('data', (chunk) => {
-            received += chunk.length;
-            if (total > 0) {
-              const pct  = Math.round((received / total) * 100);
-              const mb   = (received / 1048576).toFixed(1);
-              const tmb  = (total / 1048576).toFixed(1);
-              this._emit('download', `${label}: ${mb} / ${tmb} MB (${pct}%)`, pct);
-            }
-          });
-
-          res.pipe(file);
-          file.on('finish', () => { file.close(resolve); });
-          file.on('error', (e) => { fs.unlink(destPath, () => {}); reject(e); });
-        }).on('error', reject);
-      };
-
-      follow(url);
+      if (!url.startsWith('https://')) return reject(new Error('Refusing a download that is not HTTPS'));
+      if (redirects > 10) return reject(new Error('Too many redirects'));
+      const req = https.get(url, { headers: { 'User-Agent': 'Soil-Editor/1.0' } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          return resolve(this._get(new URL(res.headers.location, url).href, redirects + 1));
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`download failed (HTTP ${res.statusCode})`));
+        }
+        resolve(res);
+      });
+      req.setTimeout(30_000, () => req.destroy(new Error('download timed out')));
+      req.on('error', reject);
     });
+  }
+
+  /** Download to destPath, checking the SHA-256 when it is known */
+  async _download ({ url, sha256 }, destPath, label) {
+    const res      = await this._get(url);
+    const total    = parseInt(res.headers['content-length'], 10) || 0;
+    const hash     = crypto.createHash('sha256');
+    let   received = 0;
+    let   lastPct  = -1;
+    const meter = new Transform({
+      transform: (chunk, _enc, done) => {
+        hash.update(chunk);
+        received += chunk.length;
+        const pct = total ? Math.floor((received / total) * 100) : -1;
+        if (pct !== lastPct) {
+          lastPct = pct;
+          const mb = (n) => (n / 1048576).toFixed(1);
+          this._emit('download', `${label}: ${mb(received)} / ${mb(total)} MB (${pct}%)`, pct);
+        }
+        done(null, chunk);
+      }
+    });
+    try {
+      await pipeline(res, meter, fs.createWriteStream(destPath));
+      if (sha256 && hash.digest('hex') !== sha256.toLowerCase()) {
+        throw new Error('the downloaded file is damaged (checksum mismatch)');
+      }
+    } catch (err) {
+      fs.rmSync(destPath, { force: true });
+      throw err;
+    }
   }
 
   // ── Extraction ─────────────────────────────────────────────
 
+  /**
+   * Extract an archive so that its content ends up in destDir. Works in a
+   * temporary folder first, so an interrupted setup never looks installed.
+   */
   async _extract (archive, destDir) {
-    fs.mkdirSync(destDir, { recursive: true });
-    const isZip = archive.endsWith('.zip');
-    const flags = isZip ? '-xf' : '-xzf';
+    const staging = destDir + '.partial';
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
 
+    const opts = { timeout: 1_200_000, windowsHide: true };
+    const tar  = process.platform === 'win32'
+      ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+      : 'tar';
     try {
-      // Windows 10+ ships bsdtar; macOS/Linux have GNU tar
-      await execP(`tar ${flags} "${archive}" -C "${destDir}"`, { timeout: 600_000 });
+      await execFileP(tar, ['-xf', archive, '-C', staging], opts);
     } catch (tarErr) {
-      // Fallback for Windows: PowerShell Expand-Archive (zip only)
-      if (process.platform === 'win32' && isZip) {
-        await execP(
-          `powershell -NoProfile -Command "Expand-Archive -Path '${archive}' -DestinationPath '${destDir}' -Force"`,
-          { timeout: 600_000 }
-        );
-      } else {
-        throw tarErr;
+      // Windows 10's tar cannot read 7-Zip archives; the file can unpack itself
+      if (!archive.endsWith('.exe')) throw tarErr;
+      await execFileP(archive, ['-y', `-o${staging}`], opts);
+    }
+
+    // TinyTeX has one root folder ("TinyTeX", or ".TinyTeX" on Linux); MinGit has none
+    const entries = fs.readdirSync(staging);
+    const content = entries.length === 1 ? path.join(staging, entries[0]) : staging;
+    fs.rmSync(destDir, { recursive: true, force: true });
+    await this._move(content, destDir);
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+
+  /** Rename, retrying while antivirus software still holds the new files open */
+  async _move (from, to) {
+    for (let attempt = 1; ; attempt++) {
+      try { return fs.renameSync(from, to); } catch (err) {
+        if (attempt === 10 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+        await new Promise(r => setTimeout(r, 1000));
       }
     }
   }
 }
 
-module.exports = { ToolManager };
+module.exports = { ToolManager, tinyTexFile };

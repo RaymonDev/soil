@@ -159,6 +159,7 @@ const $setupOverlay = document.getElementById('setup-overlay');
 const $setupMessage = document.getElementById('setup-message');
 const $setupBar     = document.getElementById('setup-progress-bar');
 const $btnRetrySetup = document.getElementById('btn-retry-setup');
+const $btnSkipSetup  = document.getElementById('btn-skip-setup');
 
 // Settings / Recent / Reset refs
 const $btnSettings         = document.getElementById('btn-settings');
@@ -2287,6 +2288,7 @@ function wireSetup () {
   window.soil.onSetupStart(() => {
     $setupOverlay.classList.remove('hidden');
     $btnRetrySetup.classList.add('hidden');
+    $btnSkipSetup.classList.add('hidden');
     $setupMessage.style.color = '';
   });
 
@@ -2306,6 +2308,13 @@ function wireSetup () {
     $setupMessage.textContent = `Setup failed: ${data.error}`;
     $setupMessage.style.color = 'var(--error)';
     $btnRetrySetup.classList.remove('hidden');
+    $btnSkipSetup.classList.remove('hidden');
+  });
+
+  // Editing (and syncing, if Git is available) works without the LaTeX tools
+  $btnSkipSetup.addEventListener('click', () => {
+    $setupOverlay.classList.add('hidden');
+    appendLog('Continuing without all tools — setup runs again next time Soil starts', 'warn');
   });
 
   $btnRetrySetup.addEventListener('click', async () => {
