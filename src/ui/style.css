@@ -1754,3 +1754,11 @@ body {
 [data-theme="light"] .ai-msg.assistant code {
   background: var(--s1);
 }
+
+/* ── Conflict dialog ──────────────────────────────────────── */
+.conflict-example {
+  margin: 8px 0 16px;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}

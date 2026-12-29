@@ -4,6 +4,8 @@ const fs   = require('fs');
 const os   = require('os');
 const path = require('path');
 
+const { setup } = require('../git-repos');
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'soil-ui-'));
 const png  = fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'icon.png'));
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
@@ -17,11 +19,12 @@ function project (name, files) {
   return dir;
 }
 
-function run (scenario, input, env = {}) {
+function run (scenario, input, profile = {}) {
   return new Promise((resolve, reject) => {
     const data  = fs.mkdtempSync(path.join(root, 'profile-'));
+    for (const [file, content] of Object.entries(profile)) fs.writeFileSync(path.join(data, file), content);
     const child = spawn(require('electron'), [path.join(__dirname, 'harness.js')], {
-      env: { ...process.env, ...env, SOIL_TEST_DATA: data, SOIL_TEST_SCENARIO: scenario, SOIL_TEST_INPUT: JSON.stringify(input) }
+      env: { ...process.env, SOIL_TEST_DATA: data, SOIL_TEST_SCENARIO: scenario, SOIL_TEST_INPUT: JSON.stringify(input) }
     });
     let out = '';
     child.stdout.on('data', d => { out += d; });
@@ -34,7 +37,7 @@ function run (scenario, input, env = {}) {
   });
 }
 
-describe('app', { concurrency: 3 }, () => {
+describe('app', { concurrency: 4 }, () => {
   it('starts and responds with no network', () => run('startsOffline', {}));
 
   it('never rewrites images or files that were only opened', () => run('imagesStayIntact', {
@@ -46,6 +49,14 @@ describe('app', { concurrency: 3 }, () => {
     dir  : project('switch', { 'main.tex': 'main\n', 'other.tex': 'other\n' }),
     other: project('switch2', { 'main.tex': 'second project\n' })
   }));
+
+  const repos = () => { const { A, B } = setup(); return { dir: A.dir, coauthor: B.dir }; };
+
+  it('never undoes a co-author\'s edits', () => run('coauthorEditsSurvive', repos()));
+  it('shows conflicts and never pushes markers', () => run('conflictsAreShown', repos()));
+  it('pushes offline commits once back online', () => run('offlineThenOnline', repos()));
+
+  it('keeps the Overleaf token encrypted', () => run('tokenIsEncrypted', {}, { '.soil-git-token': 'olp_123456781234567890'.slice(0, 16) + '7890' }));
 
   it('keeps edits when the window closes', () => run('closingKeepsEdits', {
     dir: project('close', { 'main.tex': 'main\n' })

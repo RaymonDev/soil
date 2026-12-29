@@ -8,6 +8,8 @@ const { SyncEngine }    = require('./sync-engine');
 const { LatexCompiler }  = require('./latex-compiler');
 const { ToolManager }    = require('./tool-manager');
 const { listProjectFiles, resolveInside, readTextFile, writeTextFile } = require('./project-files');
+const { findMainTex }    = require('./main-tex');
+const { createGit, parseGitUrl, isAuthError } = require('./git');
 
 // ── Globals ──────────────────────────────────────────────────
 let mainWindow   = null;
@@ -256,7 +258,13 @@ async function loadProject (dir) {
   // Init sync engine (only if .git exists)
   const isGit = fs.existsSync(path.join(dir, '.git'));
   if (isGit) {
-    syncEngine = new SyncEngine(dir, log, toolManager.gitBinary);
+    syncEngine = new SyncEngine(dir, log, {
+      gitBinary   : toolManager.gitBinary,
+      getToken    : () => overleaf.gitToken,
+      onTokenFound: (token) => overleaf.setGitToken(token),
+      getIdentity : () => ({ name: overleaf.displayName, email: overleaf.email }),
+      getMainTex  : () => findMainTex(dir)
+    });
     syncEngine.setNotifyCallback(() => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('file-changed');
@@ -267,6 +275,7 @@ async function loadProject (dir) {
         mainWindow.webContents.send('network-change', { online });
       }
     });
+    await syncEngine.prepare();
     syncEngine.start();
     log('Sync engine started — watching for changes');
   } else {
@@ -284,6 +293,38 @@ async function loadProject (dir) {
 
   // Track in recent projects
   trackRecent(dir);
+}
+
+/** Clone `url` into `dest` and open it. Asks for the Overleaf token when it is needed. */
+async function cloneAndOpen (input, dest) {
+  const { url, token, isOverleaf } = parseGitUrl(input);
+  if (token && !overleaf.gitToken) overleaf.setGitToken(token);
+  if (isOverleaf && !overleaf.gitToken) return askForToken();
+  try {
+    log(`Cloning ${url} → ${dest}…`);
+    await createGit({ binary: toolManager.gitBinary, token: overleaf.gitToken }).clone(url, dest);
+    log('Clone complete');
+    await loadProject(dest);
+    return { ok: true, dir: dest };
+  } catch (err) {
+    if (isOverleaf && isAuthError(err)) return askForToken();
+    log(`Clone failed: ${err.message}`, 'error');
+    return { ok: false, error: err.message };
+  }
+}
+
+/** Show the token dialog; the user repeats the action once it is saved */
+function askForToken () {
+  log('Overleaf needs a valid Git token — asking for it…', 'warn');
+  mainWindow.webContents.send('request-git-token');
+  return { ok: false, error: 'TOKEN_REQUIRED' };
+}
+
+/** Run a sync operation, asking for a token if Overleaf refused the current one */
+async function runSync (operation) {
+  if (!syncEngine) return { ok: false, error: 'Sync not active' };
+  const result = await operation(syncEngine);
+  return result.error === 'TOKEN_REQUIRED' ? askForToken() : result;
 }
 
 // ── App lifecycle ────────────────────────────────────────────
@@ -325,30 +366,7 @@ app.whenReady().then(async () => {
     });
     if (canceled || !filePaths.length) return { ok: false, error: 'Cancelled' };
 
-    const dest = filePaths[0];
-
-    // If it's an Overleaf URL, ensure we have a Git auth token
-    let cloneUrl = gitUrl;
-    if (gitUrl.includes('git.overleaf.com')) {
-      if (!overleaf.gitToken) {
-        log('No Git token — requesting from user…');
-        mainWindow.webContents.send('request-git-token');
-        return { ok: false, error: 'TOKEN_REQUIRED' };
-      }
-      cloneUrl = gitUrl.replace('https://git.overleaf.com', `https://git:${overleaf.gitToken}@git.overleaf.com`);
-    }
-
-    try {
-      log(`Cloning ${gitUrl} → ${dest}…`);
-      const git = require('simple-git')({ binary: toolManager.gitBinary });
-      await git.clone(cloneUrl, dest);
-      log('Clone complete');
-      await loadProject(dest);
-      return { ok: true, dir: dest };
-    } catch (err) {
-      log(`Clone failed: ${err.message}`, 'error');
-      return { ok: false, error: err.message };
-    }
+    return cloneAndOpen(gitUrl, filePaths[0]);
   });
 
   // ── IPC: Open project ──
@@ -411,22 +429,13 @@ app.whenReady().then(async () => {
   });
 
   // ── IPC: Force sync (backward compat) ──
-  ipcMain.handle('force-sync', async () => {
-    if (!syncEngine) return { ok: false, error: 'Sync not active' };
-    return syncEngine.commitAndPush();
-  });
+  ipcMain.handle('force-sync', () => runSync(engine => engine.commitAndPush()));
 
   // ── IPC: Push + Commit ──
-  ipcMain.handle('push-commit', async () => {
-    if (!syncEngine) return { ok: false, error: 'Sync not active' };
-    return syncEngine.commitAndPush();
-  });
+  ipcMain.handle('push-commit', () => runSync(engine => engine.commitAndPush()));
 
   // ── IPC: Pull ──
-  ipcMain.handle('pull', async () => {
-    if (!syncEngine) return { ok: false, error: 'Sync not active' };
-    return syncEngine.pull();
-  });
+  ipcMain.handle('pull', () => runSync(engine => engine.pull()));
 
   // ── IPC: Sync status ──
   ipcMain.handle('sync-status', () => {
@@ -585,28 +594,9 @@ app.whenReady().then(async () => {
     const safeName = projectName.replace(/[^a-zA-Z0-9_\- .]/g, '_');
     const dest = path.join(filePaths[0], safeName);
 
-    // Fetch the Git auth token if we don't have one yet
-    if (!overleaf.gitToken) {
-      log('No Git token — requesting from user…');
-      mainWindow.webContents.send('request-git-token');
-      return { ok: false, error: 'TOKEN_REQUIRED' };
-    }
-
-    const gitUrl = overleaf.authenticatedGitUrl(projectId);
-
-    try {
-      log(`Cloning ${projectName} → ${dest}…`);
-      if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
-      const git = require('simple-git')({ binary: toolManager.gitBinary });
-      await git.clone(gitUrl, dest);
-      log('Clone complete');
-      trackLocalProject(projectId, dest);
-      await loadProject(dest);
-      return { ok: true, dir: dest };
-    } catch (err) {
-      log(`Clone failed: ${err.message}`, 'error');
-      return { ok: false, error: err.message };
-    }
+    const result = await cloneAndOpen(overleaf.gitUrl(projectId), dest);
+    if (result.ok) trackLocalProject(projectId, dest);
+    return result;
   });
 
   // Forward sync events to renderer
@@ -665,8 +655,7 @@ app.whenReady().then(async () => {
 
   // ── IPC: Clear Git token ──
   ipcMain.handle('clear-git-token', () => {
-    overleaf._gitToken = null;
-    overleaf._clearPersistedToken();
+    overleaf.clearGitToken();
     return { ok: true };
   });
 
@@ -693,13 +682,9 @@ app.whenReady().then(async () => {
       try { fs.unlinkSync(localMapPath()); } catch { /* ignore */ }
       // Clear Ollama prefs
       try { fs.unlinkSync(ollamaPrefsPath()); } catch { /* ignore */ }
-      // Clear Git token (already cleared by overleaf.logout, but be safe)
-      overleaf._clearPersistedToken();
       log('All stored data has been cleared');
       // Reload the app
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.reload();
-      }
+      await reloadWindow();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };

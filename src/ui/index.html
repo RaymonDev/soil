@@ -282,6 +282,22 @@
     </div>
   </div>
 
+  <!-- ── Conflict dialog ───────────────────────────────────── -->
+  <div id="conflict-dialog" class="modal-overlay hidden">
+    <div class="modal-box">
+      <h3>Changes to combine</h3>
+      <p id="conflict-message"></p>
+      <div id="conflict-files" class="changed-files-list"></div>
+      <p id="conflict-help">In each file, the two versions are marked like this. Keep what you want, delete the three marker lines, then push.</p>
+      <pre id="conflict-example" class="conflict-example">&lt;&lt;&lt;&lt;&lt;&lt;&lt; your version
+=======
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; version from Overleaf</pre>
+      <div class="modal-btns">
+        <button id="btn-conflict-close" class="btn primary small">Show me</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ── New file dialog ────────────────────────────────────── -->
   <div id="new-file-dialog" class="modal-overlay hidden">
     <div class="modal-box">

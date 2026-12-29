@@ -475,7 +475,90 @@ function setEditorText (text) {
 }
 
 function updateReadOnly () {
-  monacoEditor.updateOptions({ readOnly: !_doc });
+  monacoEditor.updateOptions({
+    readOnly: !_doc || _pushingNow,
+    readOnlyMessage: { value: _pushingNow ? 'Syncing with Overleaf — one moment…' : 'No editable file is open' }
+  });
+}
+
+/**
+ * Show the file as it is on disk now, e.g. after a sync brought in a co-author's
+ * changes. Never replaces text the user has typed in the meantime.
+ */
+async function reloadDocument () {
+  if (!_doc || _dirty) return;
+  const doc = _doc, version = _editVersion;
+  const res = await window.soil.readFile(doc.path);
+  if (_doc !== doc || _dirty || _editVersion !== version || doc.dir !== projectDir) return;
+  if (!res.ok) {
+    appendLog(`${doc.path} no longer exists`, 'warn');
+    closeDocument();
+    return;
+  }
+  if (res.content === doc.diskContent) return;
+  const view = monacoEditor.saveViewState();
+  doc.encoding    = res.encoding;
+  doc.diskContent = res.content;
+  setEditorText(res.content);
+  monacoEditor.restoreViewState(view);
+}
+
+/**
+ * Run a Git operation that may rewrite project files. The editor is saved first,
+ * read-only while it runs, and shows the result afterwards, so text from before
+ * the sync can never overwrite what the sync brought in.
+ */
+async function withFilesLocked (operation) {
+  if (_pushingNow) return { ok: false, error: 'Sync already in progress' };
+  _pushingNow = true;
+  try {
+    updateReadOnly();
+    clearTimeout(compileTimer);
+    if (!(await flushSave())) return { ok: false, error: 'Your latest changes could not be saved' };
+    if (_compileRunning) {
+      appendLog('Waiting for compile to finish before syncing…');
+      while (_compileRunning) await new Promise(r => setTimeout(r, 200));
+    }
+    const before = _doc?.diskContent;
+    const result = await operation();
+    await refreshFileTree();
+    await reloadDocument();
+    result.updated = _doc?.diskContent !== before;   // the sync brought in changes to this file
+    refreshGutterDecorations();
+    return result;
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    _pushingNow = false;
+    updateReadOnly();
+  }
+}
+
+/** Tell the user which files need a decision, and open the first one */
+async function showConflict (result) {
+  const files = result.files || [];
+  $syncIndicator.textContent = '● Conflict';
+  $syncIndicator.className = 'indicator error';
+  appendLog(result.error, 'warn');
+
+  document.getElementById('conflict-message').textContent = result.error + '.';
+  for (const id of ['conflict-files', 'conflict-help', 'conflict-example']) {
+    document.getElementById(id).classList.toggle('hidden', files.length === 0);
+  }
+  document.getElementById('conflict-files').replaceChildren(...files.map(f => {
+    const div = document.createElement('div');
+    div.className = 'changed-file modified';
+    div.textContent = f;
+    return div;
+  }));
+  document.getElementById('conflict-dialog').classList.remove('hidden');
+
+  if (!files.length || !(files.includes(currentFile) || await openFile(files[0]))) return;
+  const marker = monacoEditor.getModel().findNextMatch('<<<<<<< ', { lineNumber: 1, column: 1 }, false, true, null, false);
+  if (marker) {
+    monacoEditor.setPosition(marker.range.getStartPosition());
+    monacoEditor.revealLineInCenter(marker.range.startLineNumber);
+  }
 }
 
 /** Write unsaved edits to disk now. Resolves false if they could not be saved. */
@@ -794,7 +877,9 @@ function switchLogTab (tabName) {
 
 async function refreshGutterDecorations () {
   if (!monacoEditor || !currentFile) return;
-  const hunks = await window.soil.getFileDiff(currentFile);
+  const file  = currentFile;
+  const hunks = await window.soil.getFileDiff(file);
+  if (file !== currentFile) return;
   const decorations = [];
 
   for (const hunk of hunks) {
@@ -876,11 +961,17 @@ let _pushResolve = null;
 function showPushDialog () {
   return new Promise(async (resolve) => {
     _pushResolve = resolve;
-    const files = await window.soil.getChangedFiles();
+    const [files, unpushed] = await Promise.all([window.soil.getChangedFiles(), window.soil.hasUnpushed()]);
     const $list = document.getElementById('push-changed-files');
     $list.innerHTML = '';
 
-    if (files.length === 0) {
+    if (unpushed.count > 0) {
+      const p = document.createElement('p');
+      p.className = 'no-changes';
+      p.textContent = `${unpushed.count} earlier commit${unpushed.count > 1 ? 's' : ''} waiting to be pushed`;
+      $list.appendChild(p);
+    }
+    if (files.length === 0 && unpushed.count === 0) {
       $list.innerHTML = '<p class="no-changes">No changes to push</p>';
     } else {
       for (const f of files) {
@@ -897,11 +988,14 @@ function showPushDialog () {
 }
 
 async function doPushCommit () {
+  if (_pushingNow || !projectDir) return;
   // If offline, offer to commit locally instead
   if (!_isOnline) {
     appendLog('Offline — committing changes locally…');
-    const res = await window.soil.commitLocal();
-    if (res.ok) {
+    const res = await withFilesLocked(() => window.soil.commitLocal());
+    if (res.conflict) {
+      showConflict(res);
+    } else if (res.ok) {
       if (res.nothingToCommit) {
         appendLog('Nothing to commit');
       } else {
@@ -916,28 +1010,22 @@ async function doPushCommit () {
     return;
   }
 
+  await flushSave();   // so the dialog lists what was just typed
   const confirmed = await showPushDialog();
   if (!confirmed) return;
-
-  // ── Pause auto-compile and wait for any in-flight compile ──
-  _pushingNow = true;
-  clearTimeout(compileTimer);
-  if (_compileRunning) {
-    appendLog('Waiting for compile to finish before pushing…');
-    while (_compileRunning) await new Promise(r => setTimeout(r, 200));
-  }
 
   $syncIndicator.textContent = '● Pushing…';
   $syncIndicator.className = 'indicator syncing';
   appendLog('Push + Commit…');
 
-  const result = await window.soil.pushCommit();
-  _pushingNow = false;   // resume auto-compile
-  if (result.ok) {
+  const result = await withFilesLocked(() => window.soil.pushCommit());
+  if (result.conflict) {
+    showConflict(result);
+  } else if (result.ok) {
     if (result.nothingToCommit) {
       $syncIndicator.textContent = '● Nothing to push';
       $syncIndicator.className = 'indicator online';
-      appendLog('Nothing to commit');
+      appendLog('Nothing to push');
     } else if (result.offline) {
       $syncIndicator.textContent = '● Committed locally';
       $syncIndicator.className = 'indicator offline';
@@ -947,7 +1035,9 @@ async function doPushCommit () {
       $syncIndicator.className = 'indicator online';
       appendLog('Push + Commit complete ✓');
     }
-    refreshGutterDecorations();
+    if (result.updated) scheduleAutoCompile();
+  } else if (result.error === 'TOKEN_REQUIRED') {
+    showTokenNeeded();
   } else {
     $syncIndicator.textContent = '● Error';
     $syncIndicator.className = 'indicator error';
@@ -955,7 +1045,15 @@ async function doPushCommit () {
   }
 }
 
+/** The token dialog itself is opened by the main process */
+function showTokenNeeded () {
+  $syncIndicator.textContent = '● Token needed';
+  $syncIndicator.className = 'indicator error';
+  appendLog('Overleaf did not accept the Git token — paste a new one, then try again', 'warn');
+}
+
 async function doPull () {
+  if (_pushingNow || !projectDir) return;
   if (!_isOnline) {
     appendLog('Cannot pull — you are offline', 'warn');
     return;
@@ -964,14 +1062,16 @@ async function doPull () {
   $syncIndicator.className = 'indicator syncing';
   appendLog('Pulling from Overleaf…');
 
-  const result = await window.soil.pull();
-  if (result.ok) {
+  const result = await withFilesLocked(() => window.soil.pull());
+  if (result.conflict) {
+    showConflict(result);
+  } else if (result.error === 'TOKEN_REQUIRED') {
+    showTokenNeeded();
+  } else if (result.ok) {
     $syncIndicator.textContent = '● Up to date';
     $syncIndicator.className = 'indicator online';
     appendLog('Pull complete ✓');
-    await refreshFileTree();
-    if (currentFile) openFile(currentFile);
-    refreshGutterDecorations();
+    scheduleAutoCompile();
   } else {
     $syncIndicator.textContent = '● Error';
     $syncIndicator.className = 'indicator error';
@@ -1074,6 +1174,7 @@ function populateFileTree (files) {
     const li = document.createElement('li');
     li.textContent = f;
     li.dataset.path = f;
+    li.classList.toggle('active', f === currentFile);
     li.addEventListener('click', () => openFile(f));
     $fileTree.appendChild(li);
 
@@ -1085,6 +1186,7 @@ function populateFileTree (files) {
     opt.textContent = f;
     $fileSelect.appendChild(opt);
   });
+  $fileSelect.value = currentFile || '';
 }
 
 async function refreshFileTree () {
@@ -1928,7 +2030,7 @@ function wireEvents () {
     const result = await window.soil.setGitToken(token);
     $btnTokenSave.disabled = false;
     if (result.ok) {
-      $gitTokenStatus.textContent = 'Token saved! Opening projects…';
+      $gitTokenStatus.textContent = $editor.classList.contains('active') ? 'Token saved! You can sync again now.' : 'Token saved! Opening projects…';
       $gitTokenStatus.className = 'status-msg success';
       $gitTokenInput.value = '';
       setTimeout(() => {
@@ -1974,6 +2076,12 @@ function wireEvents () {
     document.getElementById('push-dialog').classList.add('hidden');
     if (_pushResolve) _pushResolve(false);
     _pushResolve = null;
+  });
+
+  // ── Conflict dialog ──
+  document.getElementById('btn-conflict-close').addEventListener('click', () => {
+    document.getElementById('conflict-dialog').classList.add('hidden');
+    monacoEditor.focus();
   });
 
   // ── New-file dialog ──
@@ -2061,8 +2169,9 @@ function wireEvents () {
   // Main process wants everything on disk before closing or reloading
   window.soil.onFlushRequest(async () => window.soil.flushDone(await flushSave()));
 
-  // Refresh gutter when files change on disk
+  // Files changed on disk, by Soil or another program
   window.soil.onFileChanged(() => {
+    if (!_pushingNow) reloadDocument();
     setTimeout(() => refreshGutterDecorations(), 300);
   });
 

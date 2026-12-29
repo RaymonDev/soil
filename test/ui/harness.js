@@ -67,6 +67,12 @@ function makePage (win) {
       const line = model.getLineCount(), col = model.getLineMaxColumn(line);
       editor.executeEdits('test', [{ range: new monaco.Range(line, col, line, col), text: t }]);
     }, text),
+    replace: (from, to, isRegex = false) => run((f, t, r) => {
+      const editor = monaco.editor.getEditors()[0], model = editor.getModel(), text = model.getValue();
+      const match = r ? new RegExp(f).exec(text) : { 0: f, index: text.indexOf(f) };
+      const range = monaco.Range.fromPositions(model.getPositionAt(match.index), model.getPositionAt(match.index + match[0].length));
+      editor.executeEdits('test', [{ range, text: t }]);
+    }, from, to, isRegex),
     autoCompile: (mode) => run((m) => {
       const el = document.getElementById('auto-compile-select');
       el.value = m;

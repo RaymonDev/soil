@@ -5,8 +5,7 @@
 //  Session cookies are persisted by Chromium via a named
 //  partition so the user stays logged in across restarts.
 // ─────────────────────────────────────────────────────────────
-const { BrowserWindow, session } = require('electron');
-const { net }  = require('electron');
+const { BrowserWindow, session, net, safeStorage } = require('electron');
 const { URL }  = require('url');
 const fs   = require('fs');
 const pathMod = require('path');
@@ -15,10 +14,13 @@ const OVERLEAF_BASE    = 'https://www.overleaf.com';
 const GIT_BASE         = 'https://git.overleaf.com';
 const SESSION_PARTITION = 'persist:overleaf';   // Chromium stores cookies on disk
 
-/** Path to the persisted token file inside Electron's userData folder */
-function tokenFilePath () {
+/**
+ * Token files inside Electron's userData folder. The plain one was written by
+ * older versions, and is now only used if the system offers no encryption.
+ */
+function tokenFilePath (encrypted = true) {
   const { app } = require('electron');
-  return pathMod.join(app.getPath('userData'), '.soil-git-token');
+  return pathMod.join(app.getPath('userData'), encrypted ? '.soil-git-token.enc' : '.soil-git-token');
 }
 
 class OverleafAPI {
@@ -33,32 +35,40 @@ class OverleafAPI {
   /** Try to load a previously saved Git token from disk */
   _loadPersistedToken () {
     try {
-      const fp = tokenFilePath();
-      if (fs.existsSync(fp)) {
-        const t = fs.readFileSync(fp, 'utf-8').trim();
-        if (t.length >= 16) {
-          this._gitToken = t;
-          console.log('[SOIL] Loaded persisted Git token');
-        }
+      if (fs.existsSync(tokenFilePath())) {
+        this._gitToken = safeStorage.decryptString(fs.readFileSync(tokenFilePath())) || null;
+        return;
       }
-    } catch { /* ignore */ }
+      if (fs.existsSync(tokenFilePath(false))) {
+        this._gitToken = fs.readFileSync(tokenFilePath(false), 'utf-8').trim() || null;
+        this._persistToken();   // replaces the plain file with an encrypted one
+      }
+    } catch (err) {
+      console.error('[SOIL] Could not read the saved Git token:', err.message);
+    }
   }
 
   /** Save the current Git token to disk so it survives restarts */
   _persistToken () {
     try {
-      if (this._gitToken) {
-        fs.writeFileSync(tokenFilePath(), this._gitToken, 'utf-8');
-        console.log('[SOIL] Git token persisted to disk');
+      if (!this._gitToken) return;
+      if (safeStorage.isEncryptionAvailable()) {
+        fs.writeFileSync(tokenFilePath(), safeStorage.encryptString(this._gitToken), { mode: 0o600 });
+        fs.rmSync(tokenFilePath(false), { force: true });
+      } else {
+        fs.writeFileSync(tokenFilePath(false), this._gitToken, { mode: 0o600 });
       }
     } catch (err) {
       console.error('[SOIL] Failed to persist Git token:', err.message);
     }
   }
 
-  /** Remove the persisted token file */
-  _clearPersistedToken () {
-    try { fs.unlinkSync(tokenFilePath()); } catch { /* ignore */ }
+  /** Forget the Git token, in memory and on disk */
+  clearGitToken () {
+    this._gitToken = null;
+    for (const encrypted of [true, false]) {
+      try { fs.rmSync(tokenFilePath(encrypted), { force: true }); } catch { /* ignore */ }
+    }
   }
 
   // ── Public API ────────────────────────────────────────────
@@ -221,8 +231,7 @@ class OverleafAPI {
     this._loggedIn = false;
     this._email = null;
     this._displayName = null;
-    this._gitToken = null;
-    this._clearPersistedToken();
+    this.clearGitToken();
   }
 
   /**
@@ -297,15 +306,6 @@ class OverleafAPI {
     }
   }
 
-  /**
-   * Build an authenticated Git clone URL using the stored token.
-   * Format: https://git:<token>@git.overleaf.com/<projectId>
-   */
-  authenticatedGitUrl (projectId) {
-    if (!this._gitToken) return this.gitUrl(projectId);
-    return `https://git:${this._gitToken}@git.overleaf.com/${projectId}`;
-  }
-
   // ────────────────────────────────────────────────────────────
   //  GIT AUTH TOKEN — fetch or create the Overleaf Git
   //  authentication token from the user settings page.
@@ -318,11 +318,11 @@ class OverleafAPI {
    * Set the Git token manually (from user input) and persist it.
    */
   setGitToken (token) {
-    if (!token || token.length < 8) return { ok: false, error: 'Invalid token' };
-    this._gitToken = token.trim();
+    token = String(token || '').trim();
+    if (token.length < 8 || /\s/.test(token)) return { ok: false, error: 'Invalid token' };
+    this._gitToken = token;
     this._persistToken();
-    console.log('[SOIL] Git token set manually and persisted');
-    return { ok: true, token: this._gitToken };
+    return { ok: true };
   }
 
   /** Normalize a project object from various Overleaf API shapes */
