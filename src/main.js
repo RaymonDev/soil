@@ -235,7 +235,8 @@ function buildMenu () {
         {
           label: 'Soil on GitHub',
           click: () => shell.openExternal('https://github.com/RaymonDev/soil')
-        }
+        },
+        { label: `Version ${app.getVersion()}`, enabled: false }
       ]
     }
   ];

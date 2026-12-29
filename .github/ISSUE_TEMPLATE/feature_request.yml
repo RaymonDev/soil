@@ -14,7 +14,7 @@ body:
     attributes:
       label: Problem to Solve
       description: What pain point are you facing?
-      placeholder: Example: I cannot compare local and remote file versions before pushing.
+      placeholder: "Example: I cannot compare local and remote file versions before pushing."
     validations:
       required: true
 
@@ -23,7 +23,7 @@ body:
     attributes:
       label: Proposed Solution
       description: Describe the feature you want.
-      placeholder: Example: Add a side-by-side diff panel in the push dialog.
+      placeholder: "Example: Add a side-by-side diff panel in the push dialog."
     validations:
       required: true
 
@@ -53,7 +53,7 @@ body:
     attributes:
       label: Expected Impact
       description: Who benefits and how?
-      placeholder: Example: Fewer merge mistakes when collaborating offline.
+      placeholder: "Example: Fewer merge mistakes when collaborating offline."
 
   - type: checkboxes
     id: checks

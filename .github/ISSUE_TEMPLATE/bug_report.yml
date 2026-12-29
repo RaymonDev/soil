@@ -14,7 +14,7 @@ body:
     attributes:
       label: Summary
       description: A clear and concise description of the bug.
-      placeholder: Example: Pull fails when project path contains spaces.
+      placeholder: "Example: Pull fails when project path contains spaces."
     validations:
       required: true
 
@@ -63,8 +63,8 @@ body:
     id: version
     attributes:
       label: Soil Version
-      description: Which version are you using?
-      placeholder: Example: 1.0.0
+      description: Soil shows it in the Help menu.
+      placeholder: "Example: 1.1.18"
     validations:
       required: true
 
