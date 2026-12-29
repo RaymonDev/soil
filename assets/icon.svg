@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Soil</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2=".35" y2="1">
+      <stop offset="0" stop-color="#86CB97"/>
+      <stop offset="1" stop-color="#4E9F6C"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="512" height="512" rx="114"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path fill="url(#sky)" d="M0 0h512v512H0z"/>
+    <!-- mole -->
+    <path fill="#35292A" d="M98 420V240C98 150 168 78 256 78s158 72 158 162v180z"/>
+    <path fill="#6E5450" d="M256 214c34 0 46 30 54 66 8 38-14 78-54 78s-62-40-54-78c8-36 20-66 54-66z"/>
+    <ellipse cx="256" cy="312" rx="34" ry="25" fill="#F7A08E"/>
+    <!-- glasses -->
+    <g fill="#4B3B3B" stroke="#FFF3DC" stroke-width="20">
+      <path d="M232 216q24-16 48 0" fill="none"/>
+      <circle cx="178" cy="226" r="54"/>
+      <circle cx="334" cy="226" r="54"/>
+    </g>
+    <circle cx="188" cy="230" r="13" fill="#FFF3DC"/>
+    <circle cx="324" cy="230" r="13" fill="#FFF3DC"/>
+    <!-- molehill, set in lines of text -->
+    <path fill="#75452E" d="M0 400c96 0 136-24 256-24s160 24 256 24v112H0z"/>
+    <rect x="92" y="424" width="328" height="20" rx="10" fill="#D29A6C"/>
+    <rect x="92" y="462" width="196" height="20" rx="10" fill="#D29A6C"/>
+    <!-- paws -->
+    <g fill="#FFF3DC">
+      <path d="M86 368h18v32a9 9 0 0 1-18 0zM110 372h18v36a9 9 0 0 1-18 0zM134 372h18v36a9 9 0 0 1-18 0zM158 368h18v32a9 9 0 0 1-18 0z"/>
+      <path d="M336 368h18v32a9 9 0 0 1-18 0zM360 372h18v36a9 9 0 0 1-18 0zM384 372h18v36a9 9 0 0 1-18 0zM408 368h18v32a9 9 0 0 1-18 0z"/>
+    </g>
+    <path fill="#F7A08E" d="M80 382c0-28 22-46 51-46s51 18 51 46zM330 382c0-28 22-46 51-46s51 18 51 46z"/>
+  </g>
+</svg>

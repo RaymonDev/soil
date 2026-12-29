@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="240 -96 720 396" preserveAspectRatio="xMidYMax meet">
+  <!-- The mole from assets/icon.svg, coming up through a page of text -->
+  <style>.fur { fill: #35292A } @media (prefers-color-scheme: dark) { .fur { fill: #5B4743 } .lens { fill: #3A2D2C } .snout { fill: #8A6B64 } }</style>
+  <g transform="translate(344 -160)">
+    <path class="fur" d="M98 420V240C98 150 168 78 256 78s158 72 158 162v180z"/>
+    <path class="snout" fill="#6E5450" d="M256 214c34 0 46 30 54 66 8 38-14 78-54 78s-62-40-54-78c8-36 20-66 54-66z"/>
+    <ellipse cx="256" cy="312" rx="34" ry="25" fill="#F7A08E"/>
+    <g fill="#4B3B3B" stroke="#FFF3DC" stroke-width="20">
+      <path d="M232 216q24-16 48 0" fill="none"/>
+      <circle class="lens" cx="178" cy="226" r="54"/>
+      <circle class="lens" cx="334" cy="226" r="54"/>
+    </g>
+    <circle cx="188" cy="230" r="13" fill="#FFF3DC"/>
+    <circle cx="324" cy="230" r="13" fill="#FFF3DC"/>
+  </g>
+  <path fill="#75452E" d="M-2000 206h2300c120 0 180-22 300-22s180 22 300 22h2300v300h-5200z"/>
+  <g fill="#D29A6C">
+    <rect x="-1500" y="238" width="1760" height="14" rx="7" opacity=".55"/><rect x="290" y="238" width="2600" height="14" rx="7" opacity=".55"/>
+    <rect x="-1500" y="268" width="2080" height="14" rx="7" opacity=".35"/><rect x="610" y="268" width="420" height="14" rx="7" opacity=".35"/>
+  </g>
+  <g transform="translate(344 -178)">
+    <g fill="#FFF3DC">
+      <path d="M86 368h18v32a9 9 0 0 1-18 0zM110 372h18v36a9 9 0 0 1-18 0zM134 372h18v36a9 9 0 0 1-18 0zM158 368h18v32a9 9 0 0 1-18 0z"/>
+      <path d="M336 368h18v32a9 9 0 0 1-18 0zM360 372h18v36a9 9 0 0 1-18 0zM384 372h18v36a9 9 0 0 1-18 0zM408 368h18v32a9 9 0 0 1-18 0z"/>
+    </g>
+    <path fill="#F7A08E" d="M80 382c0-28 22-46 51-46s51 18 51 46zM330 382c0-28 22-46 51-46s51 18 51 46z"/>
+  </g>
+</svg>
