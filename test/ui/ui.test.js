@@ -67,6 +67,13 @@ describe('app', { concurrency: 4 }, () => {
     other: project('empty', { 'refs.bib': '' })
   }));
 
+  it('keeps AI answers apart', async (t) => {
+    const busy = await fetch('http://127.0.0.1:11434/api/tags').then(() => true, () => false);
+    if (busy) return t.skip('Ollama is running on this computer');
+    await run('chatKeepsAnswersApart', {});
+  });
+  it('opens links in the browser', () => run('linksOpenInBrowser', {}));
+
   it('keeps edits when the window closes', () => run('closingKeepsEdits', {
     dir: project('close', { 'main.tex': 'main\n' })
   }));

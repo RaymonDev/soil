@@ -29,9 +29,9 @@
     <a href="https://github.com/RaymonDev/soil/releases"><strong>Download Latest Release »</strong></a>
     <br />
     <br />
-    <a href="https://github.com/RaymonDev/soil/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
+    <a href="https://github.com/RaymonDev/soil/issues/new?template=bug_report.yml">Report Bug</a>
     &middot;
-    <a href="https://github.com/RaymonDev/soil/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
+    <a href="https://github.com/RaymonDev/soil/issues/new?template=feature_request.yml">Request Feature</a>
   </p>
 </div>
 
@@ -103,16 +103,20 @@ Everything you need downloads automatically on first launch. Open the app and st
 - **Clone any project** — from the browser or by pasting a raw `git.overleaf.com` URL.
 - **Push + Commit** — confirmation dialog shows every changed file before syncing back.
 - **Pull** — fetch the latest version from Overleaf with one click.
+- **Conflicts** — if you and a co-author changed the same lines, both versions are marked in the file and nothing is pushed until you choose.
+- **Token kept safe** — your Git token is encrypted with the system keychain and never written into your projects.
 
 ### Zero-Dependency Setup
 - **Auto-downloads TinyTeX** (TeX Live 2026) on first launch — no system-wide TeX installation needed.
 - **Auto-downloads MinGit** — portable Git binary, no `git` on PATH required.
-- Everything lives in `%APPDATA%\Soil\tools\`, fully self-contained.
+- Downloads are checked against their published SHA-256.
+- Everything lives in `%APPDATA%\Soil\tools\`, fully self-contained. If your Windows user name has accents, TinyTeX goes to `C:\ProgramData\Soil\` instead, because TeX Live can't run from such a folder.
 - Progress bar on first launch; retry button on failure.
 
 ### LaTeX Compilation
 - **Local `pdflatex`** — no Perl or `latexmk` dependency.
 - **Automatic package installation** — missing `.sty` / `.cls` files resolved and installed via `tlmgr` with up to 5 cascading install rounds.
+- **Main document detection** — compiling from a chapter compiles the whole document (`\input`, `\include`, `subfiles` and `% !TeX root` are understood).
 - **Multi-mirror fallback** — TeX Live 2026 repo with German mirror primary, CTAN fallback.
 - Runs with `-interaction=nonstopmode` (Overleaf-compatible).
 
@@ -146,7 +150,8 @@ Everything you need downloads automatically on first launch. Open the app and st
 
 ### Build-Artifact Safety
 - Compilation output (`.aux`, `.log`, `.pdf`, etc.) excluded from the file watcher.
-- Push pauses auto-compile and auto-commits straggler build artifacts to avoid rebase conflicts.
+- Compilation output is never synced to Overleaf. Files that earlier versions of Soil pushed are removed from the project on your next push.
+- The editor is read-only for the moment a sync takes, then shows the result.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -190,6 +195,15 @@ npm run dist:linux    # Linux (AppImage)
 ```
 
 Output goes to `release/`.
+
+### Tests
+
+```sh
+npm test              # sync, compiler and file handling
+npm run test:ui       # drives the real app in hidden windows
+```
+
+Tests that compile need `pdflatex` on the PATH, or its folder in `SOIL_TEST_TEX`; otherwise they are skipped.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

@@ -165,10 +165,50 @@ module.exports = {
     await page.until(async () => /first chapter/.test(await page.editor()), 'jump to the chapter');
     assert.equal(await page.run(() => monaco.editor.getEditors()[0].getPosition().lineNumber), 3);
 
-    // Another project must not show this one's PDF
-    await page.open(other);
-    assert.equal(await pageInfo(), '—');
+    // Another project must not show this one's PDF, even if it is still loading
+    for (const wait of [0, 20, 60]) {
+      await page.open(dir);
+      assert.equal(await compile(), '✗ Compiled with errors');
+      await page.sleep(wait);
+      await page.open(other);
+      assert.equal(await pageInfo(), '—');
+    }
     assert.deepEqual(page.problems, []);
+  },
+
+  async chatKeepsAnswersApart (page) {
+    const requests = [];
+    const server = require('http').createServer((req, res) => {
+      if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'mock', size: 1 }] }));
+      let body = '';
+      req.on('data', d => { body += d; }).on('end', () => {
+        requests.push(JSON.parse(body));
+        res.write(JSON.stringify({ message: { content: `answer ${requests.length}` } }) + '\n');
+        res.end(JSON.stringify({ message: { content: '' }, done: true }) + '\n');
+      });
+    });
+    await new Promise((resolve, reject) => server.listen(11434, '127.0.0.1', resolve).on('error', reject));
+    await page.click('#btn-ai');
+    await page.until(() => page.run(() => document.getElementById('ai-model-select').value === 'mock'), 'model list');
+    for (const n of [1, 2, 3]) {
+      await page.run((q) => { document.getElementById('ai-input').value = q; document.getElementById('ai-send').click(); }, `question ${n}`);
+      await page.until(async () => requests.length === n && await page.hidden('#ai-cancel'), 'answer');
+    }
+    assert.deepEqual(await page.run(() => [...document.querySelectorAll('.ai-msg')].map(e => e.textContent)),
+      ['question 1', 'answer 1', 'question 2', 'answer 2', 'question 3', 'answer 3']);
+    assert.deepEqual(requests[2].messages.slice(1).map(m => m.content.split('\n')[0]),
+      ['question 1', 'answer 1', 'question 2', 'answer 2', 'question 3']);
+  },
+
+  async linksOpenInBrowser (page) {
+    const opened = [];
+    require('electron').shell.openExternal = async (url) => { opened.push(url); };
+    await page.click('#btn-ollama-get');
+    await page.until(() => opened.length, 'link');
+    assert.deepEqual(opened, ['https://ollama.com/download']);
+    const help = require('electron').Menu.getApplicationMenu().items.find(i => i.label === 'Help');
+    help.submenu.items[0].click();
+    assert.equal(opened[1], 'https://github.com/RaymonDev/soil');
   },
 
   async closingKeepsEdits (page, { dir }) {

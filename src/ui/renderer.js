@@ -431,9 +431,11 @@ async function initPdfJs () {
 /** Show a PDF. Recompiling the same document keeps the current page. */
 async function loadPdf (url) {
   if (!pdfjsLib || !url) return;
+  const seq = ++_pdfLoadSeq;
   try {
     const data = await fetch(url).then(r => r.arrayBuffer());
     const doc  = await pdfjsLib.getDocument({ data }).promise;
+    if (seq !== _pdfLoadSeq) { doc.destroy(); return; }   // newer PDF, or another project
     const old  = pdfDoc;
     pdfPage = url === pdfUrl ? Math.min(pdfPage, doc.numPages) : 1;
     pdfDoc  = doc;
@@ -448,6 +450,8 @@ async function loadPdf (url) {
 
 /** Forget the PDF of the previous project */
 function clearPdf () {
+  _pdfLoadSeq++;
+  _pdfRenderSeq++;
   _pdfRender?.cancel();
   pdfDoc?.destroy();
   pdfDoc = pdfUrl = null;
@@ -459,11 +463,14 @@ function clearPdf () {
 
 let _pdfRender    = null;   // render in progress; a canvas allows only one
 let _pdfRenderSeq = 0;
+let _pdfLoadSeq   = 0;
 
 async function renderPdfPage () {
   if (!pdfDoc) return;
   const seq  = ++_pdfRenderSeq;
-  const page = await pdfDoc.getPage(pdfPage);
+  const doc  = pdfDoc;
+  const page = await doc.getPage(pdfPage).catch(err => { if (doc === pdfDoc) throw err; });
+  if (seq !== _pdfRenderSeq) return;
   if (_pdfRender) {
     _pdfRender.cancel();
     await _pdfRender.promise.catch(() => {});
@@ -480,7 +487,8 @@ async function renderPdfPage () {
   } finally {
     if (_pdfRender === task) _pdfRender = null;
   }
-  $pdfPageInfo.textContent = `${pdfPage} / ${pdfDoc.numPages}`;
+  if (seq !== _pdfRenderSeq) return;
+  $pdfPageInfo.textContent = `${pdfPage} / ${doc.numPages}`;
   $pdfZoomLevel.textContent = `${Math.round(pdfZoom * 100)}%`;
 }
 
@@ -1663,34 +1671,23 @@ async function sendAIMessage () {
     $aiMessages.scrollTop = $aiMessages.scrollHeight;
   };
 
-  const doneHandler = () => {
-    if (thinkingEl.parentNode) thinkingEl.remove();
-    // Final render with formatting
-    if (fullResponse) {
-      renderAIMarkdown(responseEl, fullResponse);
-    }
-    _aiStreaming = false;
-    $aiSend.classList.remove('hidden');
-    $aiCancel.classList.add('hidden');
-    if (fullResponse) {
-      _aiConversation.push({ role: 'assistant', content: fullResponse });
-    }
-    // Clean up listeners
-    window.soil.onOllamaToken(() => {});
-    window.soil.onOllamaDone(() => {});
-  };
-
-  window.soil.onOllamaToken(tokenHandler);
-  window.soil.onOllamaDone(doneHandler);
-
-  const result = await window.soil.ollamaChatStream({ model, messages });
-  if (!result.ok) {
-    if (thinkingEl.parentNode) thinkingEl.remove();
-    addAIMessage('error', `Error: ${result.error}`);
-    _aiStreaming = false;
-    $aiSend.classList.remove('hidden');
-    $aiCancel.classList.add('hidden');
+  // Listen for this answer only: a listener left behind would also receive the next one
+  const unsubscribe = window.soil.onOllamaToken(tokenHandler);
+  let result;
+  try {
+    result = await window.soil.ollamaChatStream({ model, messages });
+  } catch (err) {
+    result = { ok: false, error: err.message };
+  } finally {
+    unsubscribe();
   }
+
+  if (thinkingEl.parentNode) thinkingEl.remove();
+  if (fullResponse) _aiConversation.push({ role: 'assistant', content: fullResponse });
+  if (!result.ok) addAIMessage('error', `Error: ${result.error}`);
+  _aiStreaming = false;
+  $aiSend.classList.remove('hidden');
+  $aiCancel.classList.add('hidden');
 }
 
 /** Cancel the current AI generation */

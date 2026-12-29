@@ -145,6 +145,15 @@ function createWindow () {
     }
   });
 
+  // Links open in the user's browser, never inside Soil
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event) => {
+    if (event.url !== mainWindow.webContents.getURL()) event.preventDefault();
+  });
+
   mainWindow.loadFile(path.join(__dirname, 'ui', 'index.html'));
   mainWindow.maximize();
 
@@ -220,7 +229,7 @@ function buildMenu () {
       submenu: [
         {
           label: 'Soil on GitHub',
-          click: () => shell.openExternal('https://github.com/soil-editor/soil')
+          click: () => shell.openExternal('https://github.com/RaymonDev/soil')
         }
       ]
     }
@@ -764,9 +773,6 @@ app.whenReady().then(async () => {
               if (json.message?.content) {
                 mainWindow.webContents.send('ollama-token', json.message.content);
               }
-              if (json.done) {
-                mainWindow.webContents.send('ollama-done');
-              }
             } catch { /* ignore parse error in stream */ }
           }
         }
@@ -781,19 +787,16 @@ app.whenReady().then(async () => {
         }
       } catch (readErr) {
         if (readErr.name === 'AbortError') {
-          mainWindow.webContents.send('ollama-done');
           _streamAbort = null;
           return { ok: true, cancelled: true };
         }
         throw readErr;
       }
-      mainWindow.webContents.send('ollama-done');
       _streamAbort = null;
       return { ok: true };
     } catch (err) {
       _streamAbort = null;
       if (err.name === 'AbortError') {
-        mainWindow.webContents.send('ollama-done');
         return { ok: true, cancelled: true };
       }
       return { ok: false, error: err.message };

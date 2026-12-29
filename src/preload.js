@@ -4,6 +4,13 @@
 // ─────────────────────────────────────────────────────────────
 const { contextBridge, ipcRenderer } = require('electron');
 
+/** Subscribe to a main-process event; returns a function that unsubscribes */
+function subscribe (channel, cb) {
+  const listener = (_e, data) => cb(data);
+  ipcRenderer.on(channel, listener);
+  return () => { ipcRenderer.removeListener(channel, listener); };
+}
+
 contextBridge.exposeInMainWorld('soil', {
   // ── Project ──
   cloneProject : (gitUrl) => ipcRenderer.invoke('clone-project', gitUrl),
@@ -63,8 +70,7 @@ contextBridge.exposeInMainWorld('soil', {
   ollamaStart      : ()             => ipcRenderer.invoke('ollama-start'),
   ollamaGetPrefs   : ()             => ipcRenderer.invoke('ollama-get-prefs'),
   ollamaSetPrefs   : (prefs)        => ipcRenderer.invoke('ollama-set-prefs', prefs),
-  onOllamaToken    : (cb)           => ipcRenderer.on('ollama-token', (_e, t) => cb(t)),
-  onOllamaDone     : (cb)           => ipcRenderer.on('ollama-done', () => cb()),
+  onOllamaToken    : (cb)           => subscribe('ollama-token', cb),
 
   // ── Events from main → renderer ──
   onProjectOpened : (cb) => ipcRenderer.on('project:opened', (_e, d) => cb(d)),
