@@ -21,9 +21,9 @@
   "license": "MIT",
   "description": "Open-source desktop LaTeX editor and offline two-way synchronization client for Overleaf Premium projects.",
   "dependencies": {
-    "chokidar": "^5.0.0",
-    "monaco-editor": "0.52.2",
-    "pdfjs-dist": "4.10.38",
+    "chokidar": "^6.0.1",
+    "monaco-editor": "0.58.0",
+    "pdfjs-dist": "6.5.438",
     "simple-git": "^4.3.0"
   },
   "devDependencies": {
@@ -40,7 +40,7 @@
       "src/**/*",
       "node_modules/**/*",
       "!node_modules/monaco-editor/{dev,esm,min-maps}/**",
-      "!node_modules/pdfjs-dist/{legacy,web,types,image_decoders,cmaps,standard_fonts}/**",
+      "!node_modules/pdfjs-dist/{legacy,web,types,image_decoders}/**",
       "!node_modules/@napi-rs/**",
       "!node_modules/**/*.map",
       "package.json"

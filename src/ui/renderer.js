@@ -434,15 +434,22 @@ async function loadPdf (url) {
   const seq = ++_pdfLoadSeq;
   try {
     const data = await fetch(url).then(r => r.arrayBuffer());
-    const doc  = await pdfjsLib.getDocument({ data }).promise;
-    if (seq !== _pdfLoadSeq) { doc.destroy(); return; }   // newer PDF, or another project
+    const doc  = await pdfjsLib.getDocument({
+      data,
+      // Decoders and fonts for figures that need them
+      wasmUrl: LIBS + 'pdfjs-dist/wasm/',
+      iccUrl : LIBS + 'pdfjs-dist/iccs/',
+      cMapUrl: LIBS + 'pdfjs-dist/cmaps/',
+      standardFontDataUrl: LIBS + 'pdfjs-dist/standard_fonts/'
+    }).promise;
+    if (seq !== _pdfLoadSeq) { doc.loadingTask.destroy(); return; }   // newer PDF, or another project
     const old  = pdfDoc;
     pdfPage = url === pdfUrl ? Math.min(pdfPage, doc.numPages) : 1;
     pdfDoc  = doc;
     pdfUrl  = url;
     $pdfPlaceholder.classList.add('hidden');
     await renderPdfPage();
-    old?.destroy();
+    old?.loadingTask.destroy();
   } catch (err) {
     appendLog('PDF load error: ' + err.message, 'error');
   }
@@ -453,7 +460,7 @@ function clearPdf () {
   _pdfLoadSeq++;
   _pdfRenderSeq++;
   _pdfRender?.cancel();
-  pdfDoc?.destroy();
+  pdfDoc?.loadingTask.destroy();
   pdfDoc = pdfUrl = null;
   pdfPage = 1;
   $pdfCanvas.width = $pdfCanvas.height = 0;
