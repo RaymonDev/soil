@@ -79,6 +79,13 @@ test('one failing download does not stop the other', async () => {
   assert.equal(git, true);
 });
 
+test('TinyTeX is kept out of folders with accents, where it cannot run', { skip: !win }, () => {
+  const tm = new ToolManager();
+  assert.equal(tm.texDir, path.join(home, 'tools', 'TinyTeX'));
+  tm._toolsDir = 'C:\\Users\\José\\AppData\\Roaming\\soil\\tools';
+  assert.match(tm.texDir, /^[\x20-\x7e]+\\Soil\\[0-9a-f]{8}\\TinyTeX$/);
+});
+
 test('there is a TinyTeX build for every platform Soil ships on', () => {
   assert.equal(tinyTexFile('win32', 'x64'), 'TinyTeX-1-windows.exe');
   assert.equal(tinyTexFile('darwin', 'arm64'), 'TinyTeX-1-darwin.tar.xz');

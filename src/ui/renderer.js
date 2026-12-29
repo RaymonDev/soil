@@ -7,6 +7,7 @@ let monacoEditor = null;
 let currentFile  = null;
 let projectFiles = [];
 let pdfDoc       = null;
+let pdfUrl       = null;   // document being shown
 let pdfPage      = 1;
 let pdfZoom      = 1.0;
 let pendingSave  = null;
@@ -16,7 +17,7 @@ let pdfjsLib     = null;
 // Auto-compile state
 let autoCompileMode = 'normal';  // 'off', 'normal', 'fast'
 let compileTimer    = null;
-let _compileRunning = false;     // true while a compile IPC is in-flight
+let _compileRunning = 0;         // number of compile calls in flight
 let _pushingNow     = false;     // true during push+commit (suppresses auto-compile)
 
 // Monaco decoration IDs
@@ -427,34 +428,58 @@ async function initPdfJs () {
   }
 }
 
-async function loadPdf (pdfPath) {
-  if (!pdfjsLib || !pdfPath) return;
+/** Show a PDF. Recompiling the same document keeps the current page. */
+async function loadPdf (url) {
+  if (!pdfjsLib || !url) return;
   try {
-    // Read the file as an ArrayBuffer via fetch on the file:// protocol
-    const data = await fetch(`file://${pdfPath.replace(/\\/g, '/')}`).then(r => r.arrayBuffer()).catch(() => null);
-    if (!data) {
-      // Fallback: read via Node through preload
-      appendLog('Direct file fetch not available; using file-protocol.', 'warn');
-      return;
-    }
-    pdfDoc  = await pdfjsLib.getDocument({ data }).promise;
-    pdfPage = 1;
+    const data = await fetch(url).then(r => r.arrayBuffer());
+    const doc  = await pdfjsLib.getDocument({ data }).promise;
+    const old  = pdfDoc;
+    pdfPage = url === pdfUrl ? Math.min(pdfPage, doc.numPages) : 1;
+    pdfDoc  = doc;
+    pdfUrl  = url;
     $pdfPlaceholder.classList.add('hidden');
-    renderPdfPage();
+    await renderPdfPage();
+    old?.destroy();
   } catch (err) {
     appendLog('PDF load error: ' + err.message, 'error');
   }
 }
 
+/** Forget the PDF of the previous project */
+function clearPdf () {
+  _pdfRender?.cancel();
+  pdfDoc?.destroy();
+  pdfDoc = pdfUrl = null;
+  pdfPage = 1;
+  $pdfCanvas.width = $pdfCanvas.height = 0;
+  $pdfPageInfo.textContent = '—';
+  $pdfPlaceholder.classList.remove('hidden');
+}
+
+let _pdfRender    = null;   // render in progress; a canvas allows only one
+let _pdfRenderSeq = 0;
+
 async function renderPdfPage () {
   if (!pdfDoc) return;
-  const page   = await pdfDoc.getPage(pdfPage);
+  const seq  = ++_pdfRenderSeq;
+  const page = await pdfDoc.getPage(pdfPage);
+  if (_pdfRender) {
+    _pdfRender.cancel();
+    await _pdfRender.promise.catch(() => {});
+  }
+  if (seq !== _pdfRenderSeq) return;   // a newer request took over
   const vp     = page.getViewport({ scale: pdfZoom * 1.5 });
   const canvas = $pdfCanvas;
   canvas.width  = vp.width;
   canvas.height = vp.height;
-  const ctx = canvas.getContext('2d');
-  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const task = _pdfRender = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+  try { await task.promise; } catch (err) {
+    if (err?.name !== 'RenderingCancelledException') throw err;
+    return;
+  } finally {
+    if (_pdfRender === task) _pdfRender = null;
+  }
   $pdfPageInfo.textContent = `${pdfPage} / ${pdfDoc.numPages}`;
   $pdfZoomLevel.textContent = `${Math.round(pdfZoom * 100)}%`;
 }
@@ -657,23 +682,30 @@ function scheduleSave () {
 // ── Compile ──────────────────────────────────────────────────
 
 async function doCompile () {
-  if (_pushingNow) return;  // never compile while pushing
-  // Determine main tex file
-  const mainTex = detectMainTex();
+  if (_pushingNow || !projectDir) return;  // never compile while pushing
+  const dir = projectDir;
+  clearTimeout(compileTimer);
+  if (!(await flushSave()) || _pushingNow) return;   // compile what is in the editor
   $compileInd.textContent = 'Compiling\u2026';
   $compileInd.className = 'indicator syncing compiling';
-  appendLog(`Compiling ${mainTex}\u2026`);
 
-  _compileRunning = true;
-  const result = await window.soil.compile(mainTex);
-  _compileRunning = false;
+  _compileRunning++;
+  let result;
+  try {
+    result = await window.soil.compile(currentFile);
+  } catch (err) {
+    result = { ok: false, error: err.message };
+  } finally {
+    _compileRunning--;
+  }
+  // A newer compile took over, or another project was opened
+  if (result.cancelled || dir !== projectDir) return;
+
   if (result.ok) {
-    $compileInd.textContent = '✓ Compiled';
-    $compileInd.className = 'indicator online';
-    appendLog('Compilation succeeded');
-    // Reload PDF
-    const pdfPath = await window.soil.getPdfPath(mainTex);
-    if (pdfPath) loadPdf(pdfPath);
+    const failed = result.errors.length > 0;
+    $compileInd.textContent = failed ? '✗ Compiled with errors' : '✓ Compiled';
+    $compileInd.className = failed ? 'indicator error' : 'indicator online';
+    loadPdf(result.pdfUrl);
   } else {
     $compileInd.textContent = '✗ Error';
     $compileInd.className = 'indicator error';
@@ -689,15 +721,7 @@ async function doCompile () {
   applyCompileDecorations(result.errors || [], result.warnings || []);
 
   // Populate compile errors panel
-  populateCompileErrors(result.errors || [], result.warnings || [], result.ok);
-}
-
-function detectMainTex () {
-  // Prefer currently open file, then main.tex, then first .tex
-  if (currentFile && currentFile.endsWith('.tex')) return currentFile;
-  if (projectFiles.includes('main.tex')) return 'main.tex';
-  const first = projectFiles.find(f => f.endsWith('.tex'));
-  return first || 'main.tex';
+  populateCompileErrors(result.errors || [], result.warnings || [], result.ok, result.error);
 }
 
 // ── Auto-compile ─────────────────────────────────────────────
@@ -717,7 +741,7 @@ function applyCompileDecorations (errors, warnings) {
 
   for (const err of errors) {
     if (!err.line) continue;
-    if (currentFile && err.file && !currentFile.endsWith(err.file)) continue;
+    if (err.file && err.file !== currentFile) continue;
     decorations.push({
       range: new monaco.Range(err.line, 1, err.line, 1),
       options: {
@@ -735,7 +759,7 @@ function applyCompileDecorations (errors, warnings) {
 
   for (const warn of warnings) {
     if (!warn.line) continue;
-    if (currentFile && warn.file && !currentFile.endsWith(warn.file)) continue;
+    if (warn.file && warn.file !== currentFile) continue;
     decorations.push({
       range: new monaco.Range(warn.line, 1, warn.line, 1),
       options: {
@@ -756,7 +780,7 @@ function applyCompileDecorations (errors, warnings) {
 
 // ── Compile errors panel ─────────────────────────────────────
 
-function populateCompileErrors (errors, warnings, ok) {
+function populateCompileErrors (errors, warnings, ok, reason) {
   $compileErrors.innerHTML = '';
 
   if (ok && errors.length === 0 && warnings.length === 0) {
@@ -772,7 +796,7 @@ function populateCompileErrors (errors, warnings, ok) {
   if (!ok && errors.length === 0 && warnings.length === 0) {
     const el = document.createElement('div');
     el.className = 'compile-empty';
-    el.textContent = 'Compilation failed but no structured errors were parsed from the log.';
+    el.textContent = `Compilation failed: ${reason || 'see the Console tab for details'}`;
     $compileErrors.appendChild(el);
     updateErrorTabBadge(0, 0);
     return;
@@ -830,7 +854,9 @@ function createIssueRow (type, issue) {
 
   // Click to jump to line in editor
   if (issue.line) {
-    row.addEventListener('click', () => {
+    row.addEventListener('click', async () => {
+      const elsewhere = issue.file && issue.file !== currentFile && projectFiles.includes(issue.file);
+      if (elsewhere && !(await openFile(issue.file))) return;
       if (monacoEditor) {
         monacoEditor.revealLineInCenter(issue.line);
         monacoEditor.setPosition({ lineNumber: issue.line, column: 1 });
@@ -945,8 +971,7 @@ async function doUploadFiles () {
 }
 
 async function doDownloadPdf () {
-  const mainTex = detectMainTex();
-  const res = await window.soil.downloadPdf(mainTex);
+  const res = await window.soil.downloadPdf(currentFile);
   if (res.ok) {
     appendLog('PDF downloaded ✓');
   } else if (res.error !== 'Cancelled') {
@@ -2122,6 +2147,7 @@ function wireEvents () {
   // ── IPC from main process ──
   window.soil.onProjectOpened(async (data) => {
     showScreen('editor');
+    if (data.dir !== projectDir) clearPdf();
     projectDir = data.dir;
     populateFileTree(data.files);
     _gitEnabled = data.gitEnabled;
@@ -2158,7 +2184,7 @@ function wireEvents () {
     else if (await flushSave()) closeDocument();
 
     // Auto-compile on project open
-    setTimeout(() => doCompile(), 500);
+    doCompile();
 
     // Initial gutter decorations
     setTimeout(() => refreshGutterDecorations(), 800);

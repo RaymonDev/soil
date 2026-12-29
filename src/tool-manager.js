@@ -78,7 +78,15 @@ class ToolManager {
     return this._toolsDir;
   }
 
-  get texDir () { return path.join(this.toolsDir, 'TinyTeX'); }
+  get texDir () {
+    // On Windows, TeX Live cannot run from a folder with accents or other
+    // non-ASCII characters, which happens when the user name has them
+    if (process.platform === 'win32' && /[^\x20-\x7e]/.test(this.toolsDir)) {
+      const user = crypto.createHash('sha256').update(this.toolsDir).digest('hex').slice(0, 8);
+      return path.join(process.env.ProgramData || 'C:\\ProgramData', 'Soil', user, 'TinyTeX');
+    }
+    return path.join(this.toolsDir, 'TinyTeX');
+  }
 
   /** Dynamically find the bin/ subdirectory inside TinyTeX */
   get texBinDir () {

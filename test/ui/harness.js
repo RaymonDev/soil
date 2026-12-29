@@ -38,6 +38,7 @@ const { SyncEngine }  = require(src('sync-engine.js'));
 const control = { online: true };
 ToolManager.prototype.ensureTools  = async () => {};
 SyncEngine.prototype._checkNetwork = async () => control.online;
+if (process.env.SOIL_TEST_TEX) Object.defineProperty(ToolManager.prototype, 'texBinDir', { get: () => process.env.SOIL_TEST_TEX });
 
 require(src('main.js'));
 

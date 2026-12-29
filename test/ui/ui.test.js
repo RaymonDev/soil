@@ -4,6 +4,7 @@ const fs   = require('fs');
 const os   = require('os');
 const path = require('path');
 
+const texBinDir = require('../find-tex');
 const { setup } = require('../git-repos');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'soil-ui-'));
@@ -24,7 +25,7 @@ function run (scenario, input, profile = {}) {
     const data  = fs.mkdtempSync(path.join(root, 'profile-'));
     for (const [file, content] of Object.entries(profile)) fs.writeFileSync(path.join(data, file), content);
     const child = spawn(require('electron'), [path.join(__dirname, 'harness.js')], {
-      env: { ...process.env, SOIL_TEST_DATA: data, SOIL_TEST_SCENARIO: scenario, SOIL_TEST_INPUT: JSON.stringify(input) }
+      env: { ...process.env, SOIL_TEST_TEX: texBinDir || '', SOIL_TEST_DATA: data, SOIL_TEST_SCENARIO: scenario, SOIL_TEST_INPUT: JSON.stringify(input) }
     });
     let out = '';
     child.stdout.on('data', d => { out += d; });
@@ -57,6 +58,14 @@ describe('app', { concurrency: 4 }, () => {
   it('pushes offline commits once back online', () => run('offlineThenOnline', repos()));
 
   it('keeps the Overleaf token encrypted', () => run('tokenIsEncrypted', {}, { '.soil-git-token': 'olp_123456781234567890'.slice(0, 16) + '7890' }));
+
+  it('compiles the whole project from any file and keeps the PDF page', { skip: !texBinDir && 'pdflatex not found' }, () => run('compilesWholeProject', {
+    dir  : project('multi', {
+      'main.tex': '\\documentclass{article}\n\\begin{document}\none\\newpage two\\newpage\n\\input{chapters/one}\n\\end{document}\n',
+      'chapters/one.tex': 'the first chapter'
+    }),
+    other: project('empty', { 'refs.bib': '' })
+  }));
 
   it('keeps edits when the window closes', () => run('closingKeepsEdits', {
     dir: project('close', { 'main.tex': 'main\n' })

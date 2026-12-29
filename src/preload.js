@@ -21,9 +21,8 @@ contextBridge.exposeInMainWorld('soil', {
   flushDone      : (ok) => ipcRenderer.send('flush-done', ok),
 
   // ── Compiler ──
-  compile     : (mainTex) => ipcRenderer.invoke('compile', mainTex),
-  getPdfPath  : (mainTex) => ipcRenderer.invoke('get-pdf-path', mainTex),
-  downloadPdf : (mainTex) => ipcRenderer.invoke('download-pdf', mainTex),
+  compile     : (currentFile) => ipcRenderer.invoke('compile', currentFile),
+  downloadPdf : (currentFile) => ipcRenderer.invoke('download-pdf', currentFile),
 
   // ── Sync ──
   forceSync  : ()         => ipcRenderer.invoke('force-sync'),

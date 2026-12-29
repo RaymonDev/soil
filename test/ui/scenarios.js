@@ -138,6 +138,39 @@ module.exports = {
     assert.equal((await page.run(() => window.soil.getGitToken())).hasToken, false);
   },
 
+  async compilesWholeProject (page, { dir, other }) {
+    const compiled = () => page.until(async () => /^[✓✗]/.test(await page.text('#compile-indicator')) && page.text('#compile-indicator'), 'compile', 25000);
+    const pageInfo = () => page.text('#pdf-page-info');
+    const compile  = async () => { await page.click('#btn-compile'); await page.sleep(100); return compiled(); };
+
+    await page.open(dir);
+    assert.equal(await compiled(), '✓ Compiled');
+    await page.until(async () => await pageInfo() === '1 / 3', 'PDF preview');
+    await page.click('#pdf-next');
+    await page.until(async () => await pageInfo() === '2 / 3', 'next page');
+
+    // From a chapter, with text that has not been saved yet
+    await page.click('#file-tree li[data-path="chapters/one.tex"]');
+    await page.until(async () => /first chapter/.test(await page.editor()), 'chapter');
+    await page.type('\\newpage more');
+    assert.equal(await compile(), '✓ Compiled');
+    await page.until(async () => await pageInfo() === '2 / 4', 'same page of the new PDF');
+
+    await page.type('\n\n\\oops\n');
+    assert.equal(await compile(), '✗ Compiled with errors');
+    assert.match(await page.text('.compile-issue'), /Undefined control sequence \\oops.*chapters\/one\.tex:3/);
+    await page.click('#file-tree li[data-path="main.tex"]');
+    await page.until(async () => /documentclass/.test(await page.editor()), 'main.tex');
+    await page.click('.compile-issue');
+    await page.until(async () => /first chapter/.test(await page.editor()), 'jump to the chapter');
+    assert.equal(await page.run(() => monaco.editor.getEditors()[0].getPosition().lineNumber), 3);
+
+    // Another project must not show this one's PDF
+    await page.open(other);
+    assert.equal(await pageInfo(), '—');
+    assert.deepEqual(page.problems, []);
+  },
+
   async closingKeepsEdits (page, { dir }) {
     await page.open(dir);
     await page.type('LAST WORDS');

@@ -4,6 +4,7 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
 const path  = require('path');
 const fs    = require('fs');
+const { pathToFileURL }  = require('url');
 const { SyncEngine }    = require('./sync-engine');
 const { LatexCompiler }  = require('./latex-compiler');
 const { ToolManager }    = require('./tool-manager');
@@ -396,10 +397,18 @@ app.whenReady().then(async () => {
   });
 
   // ── IPC: Compile ──
-  ipcMain.handle('compile', async (_e, mainTex) => {
+  // `currentFile` is the file in the editor; the document it belongs to is compiled
+  ipcMain.handle('compile', async (_e, currentFile) => {
     if (!compiler) return { ok: false, error: 'No project open' };
-    if (!toolManager.isReady) return { ok: false, error: 'Tools still setting up — please wait' };
-    return compiler.compile(mainTex);
+    if (!toolManager.isTexInstalled) return { ok: false, error: 'The LaTeX tools are not installed yet' };
+    const mainTex = findMainTex(projectDir, currentFile);
+    if (!mainTex) return { ok: false, error: 'No main document found (a .tex file with \\begin{document})' };
+    if (syncEngine) {
+      await syncEngine.excludeBuildOutput(mainTex, { pdf: mainTex === findMainTex(projectDir) })
+        .catch(err => log(`Could not exclude build output from sync: ${err.message}`, 'warn'));
+    }
+    const result = await compiler.compile(mainTex);
+    return { ...result, mainTex, pdfUrl: result.pdf ? pathToFileURL(result.pdf).href : null };
   });
 
   // ── IPC: Setup status ──
@@ -415,17 +424,6 @@ app.whenReady().then(async () => {
       mainWindow.webContents.send('setup:error', { error: err.message });
       return { ok: false, error: err.message };
     }
-  });
-
-  // ── IPC: Get PDF path ──
-  ipcMain.handle('get-pdf-path', (_e, mainTex) => {
-    if (!projectDir) return null;
-    const base = mainTex ? mainTex.replace(/\.tex$/i, '') : 'main';
-    const pdfPath = path.join(projectDir, `${base}.pdf`);
-    if (fs.existsSync(pdfPath)) return pdfPath;
-    // fallback: search for any pdf
-    const pdfs = fs.readdirSync(projectDir).filter(f => f.endsWith('.pdf'));
-    return pdfs.length ? path.join(projectDir, pdfs[0]) : null;
   });
 
   // ── IPC: Force sync (backward compat) ──
@@ -523,16 +521,11 @@ app.whenReady().then(async () => {
   });
 
   // ── IPC: Download PDF ──
-  ipcMain.handle('download-pdf', async (_e, mainTex) => {
+  ipcMain.handle('download-pdf', async (_e, currentFile) => {
     if (!projectDir) return { ok: false, error: 'No project open' };
-    const base = mainTex ? mainTex.replace(/\.tex$/i, '') : 'main';
-    let pdfPath = path.join(projectDir, `${base}.pdf`);
-    if (!fs.existsSync(pdfPath)) {
-      // fallback: find any PDF
-      const pdfs = fs.readdirSync(projectDir).filter(f => f.endsWith('.pdf'));
-      if (!pdfs.length) return { ok: false, error: 'No PDF found — compile first' };
-      pdfPath = path.join(projectDir, pdfs[0]);
-    }
+    const mainTex = findMainTex(projectDir, currentFile);
+    const pdfPath = mainTex && path.join(projectDir, mainTex.replace(/\.tex$/i, '.pdf'));
+    if (!pdfPath || !fs.existsSync(pdfPath)) return { ok: false, error: 'No PDF found — compile first' };
     const { canceled, filePath: dest } = await dialog.showSaveDialog(mainWindow, {
       title: 'Save PDF',
       defaultPath: path.basename(pdfPath),
