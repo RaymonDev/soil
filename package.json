@@ -20,11 +20,11 @@
   "description": "Open-source desktop LaTeX editor and offline two-way synchronization client for Overleaf Premium projects.",
   "dependencies": {
     "chokidar": "^5.0.0",
-    "simple-git": "^3.32.3"
+    "simple-git": "^4.3.0"
   },
   "devDependencies": {
-    "electron": "^40.6.1",
-    "electron-builder": "^26.8.1"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.soil.editor",
