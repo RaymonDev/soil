@@ -72,6 +72,7 @@ describe('app', { concurrency: 4 }, () => {
     if (busy) return t.skip('Ollama is running on this computer');
     await run('chatKeepsAnswersApart', {});
   });
+  it('lets the user continue when setup fails', { skip: process.platform !== 'win32' }, () => run('setupCanBeSkipped', {}));
   it('opens links in the browser', () => run('linksOpenInBrowser', {}));
 
   it('keeps edits when the window closes', () => run('closingKeepsEdits', {

@@ -164,7 +164,7 @@ Get Soil running locally in under a minute.
 
 ### Prerequisites
 
-* **Node.js** ≥ 18 and **npm**
+* **Node.js** ≥ 22.12 and **npm**
 * An **Overleaf Premium** account (for Git sync — local-only editing works without one)
 
 ### Installation

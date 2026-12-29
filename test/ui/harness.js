@@ -32,11 +32,15 @@ Module._load = function (request, ...rest) {
   return request === 'electron' ? fakeElectron : load.call(this, request, ...rest);
 };
 
-const src = (file) => path.join(__dirname, '..', '..', 'src', file);
+// SOIL_TEST_APP runs the tests against a packaged app (…/resources/app.asar)
+const root = process.env.SOIL_TEST_APP || path.join(__dirname, '..', '..');
+const src  = (file) => path.join(root, 'src', file);
 const { ToolManager } = require(src('tool-manager.js'));
 const { SyncEngine }  = require(src('sync-engine.js'));
 const control = { online: true };
-ToolManager.prototype.ensureTools  = async () => {};
+ToolManager.prototype.ensureTools  = async () => {
+  if (process.env.SOIL_TEST_SCENARIO === 'setupCanBeSkipped') throw new Error('download failed (HTTP 404)');
+};
 SyncEngine.prototype._checkNetwork = async () => control.online;
 if (process.env.SOIL_TEST_TEX) Object.defineProperty(ToolManager.prototype, 'texBinDir', { get: () => process.env.SOIL_TEST_TEX });
 

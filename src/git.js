@@ -47,7 +47,10 @@ function createGit ({ baseDir, binary = 'git', token, host = OVERLEAF_GIT } = {}
     binary,
     allowEnvironment,
     allowConfig,
+    // Give up when Git hangs, but not on a big transfer over a slow connection:
+    // having a progress handler makes Git report steadily, which resets the timer
     timeout: { block: 180_000 },
+    progress: () => {},
     // The path is Soil's own; simple-git rejects ones with spaces or accents
     // ("C:\Users\Jane Doe\…") unless told that is fine.
     unsafe: { allowUnsafeCustomBinary: true }

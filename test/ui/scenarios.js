@@ -211,6 +211,14 @@ module.exports = {
     assert.equal(opened[1], 'https://github.com/RaymonDev/soil');
   },
 
+  async setupCanBeSkipped (page) {
+    await page.until(async () => !(await page.hidden('#btn-skip-setup')), 'setup error');
+    assert.equal(await page.hidden('#setup-overlay'), false);
+    assert.match(await page.text('#setup-message'), /HTTP 404/);
+    await page.click('#btn-skip-setup');
+    assert.equal(await page.hidden('#setup-overlay'), true);
+  },
+
   async closingKeepsEdits (page, { dir }) {
     await page.open(dir);
     await page.type('LAST WORDS');
